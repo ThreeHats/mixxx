@@ -251,6 +251,9 @@ void WSearchLineEdit::loadQueriesFromConfig() {
     }
     const QList<ConfigKey> queryKeys =
             m_pConfig->getKeysWithGroup(kSavedQueriesConfigGroup);
+    // The first addItem() makes the first query the current item, which
+    // puts it in the edit box and starts a search. Keep the history only.
+    const QSignalBlocker signalBlocker(this);
     QSet<QString> queryStrings;
     for (const auto& queryKey : queryKeys) {
         QString queryString = m_pConfig->getValueString(queryKey).trimmed();
@@ -263,6 +266,8 @@ void WSearchLineEdit::loadQueriesFromConfig() {
             queryStrings.insert(queryString);
         }
     }
+    setCurrentIndex(-1);
+    setEditText(QString());
 }
 
 void WSearchLineEdit::saveQueriesInConfig() {
