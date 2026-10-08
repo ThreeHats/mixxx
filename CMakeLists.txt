@@ -1519,6 +1519,7 @@ add_library(
   src/muxic/librarycolumns/librarycolumns.cpp
   src/muxic/librarycolumns/searchfilters.cpp
   src/muxic/librarycolumns/trackmeta.cpp
+  src/muxic/termsignal/termsignal.cpp
   src/muxic/librarycolumns/trackmetadao.cpp
   src/muxic/librarycolumns/trackmetafields.cpp
   src/muxic/librarycolumns/trackmetapoller.cpp

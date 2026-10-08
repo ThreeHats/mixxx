@@ -1,7 +1,7 @@
 # Small fixes of the library
 
-Two fixes that the owner asked for after the first use of the fork on the
-rig. They belong to no feature of their own.
+Fixes that the owner asked for after the first use of the fork on the rig.
+They belong to no feature of their own.
 
 ## Shift and the wheel move a table to the side
 
@@ -49,12 +49,47 @@ debug line:
 Debug [Main]: Header view: the saved state has 7 columns that this view does not have
 ```
 
+## The title of the main window
+
+Upstream puts the artist and the title of the last loaded track in front
+of "Mixxx" in the title of the main window. OBS finds a window by its
+title, thus each new track broke the window capture. The fork keeps the
+title "Mixxx". On macOS the window still gets the file path of the track.
+
+## The search box at the start
+
+The search box keeps a history of queries in `[SearchQueries]` of
+`mixxx.cfg`. At the start the box loaded the history, and the first item
+became the current item of the combo box. This put the last query in the
+box and started a search, also after the user cleared the box. The fork
+loads the history with the signals of the box blocked, then clears the
+current item. The box starts empty, and the history stays in the list.
+
+## The column layout of a table
+
+A table saved the layout of its columns (shown, hidden, order, width) only
+when it changed to another view or when Mixxx shut down. `muxic stop`
+sends a SIGTERM, and Mixxx ended at once, thus each change of a session was
+lost. Two fixes:
+
+- The header saves its layout one second after the last change: a column
+  shown or hidden, moved, or made wider or narrower.
+- A SIGTERM quits the event loop of Mixxx. Mixxx then shuts down as after a
+  close of the main window, with no exit confirmation: it saves the
+  configuration, the column layouts and the tracks. The log shows
+  `TermSignal - SIGTERM: Mixxx shuts down`. A second SIGTERM ends the
+  process at once. SIGINT keeps the upstream behavior, because a
+  `DEBUG_ASSERT` uses it to stop in a debugger.
+
 ## Code
 
 | File | Content |
 |---|---|
 | `src/widget/wlibrarytableview.cpp` | `wheelEvent()`: the wheel to the side |
-| `src/widget/wtracktableviewheader.cpp` | The count of the skipped columns |
+| `src/widget/wtracktableviewheader.cpp` | The count of the skipped columns, the save one second after a change |
+| `src/mixxxmainwindow.cpp` | `slotUpdateWindowTitle()`: the title stays "Mixxx" |
+| `src/widget/wsearchlineedit.cpp` | `loadQueriesFromConfig()`: the box starts empty |
+| `src/muxic/termsignal/termsignal.{h,cpp}` | The SIGTERM handler, installed in `src/main.cpp` |
 | `src/test/wlibrarytableview_test.cpp` | 6 tests on a table with wide columns. Five send a wheel event, one shows that the table can move both ways |
 
 ## What is not done

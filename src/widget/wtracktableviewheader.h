@@ -3,6 +3,7 @@
 #include <QHeaderView>
 #include <QMap>
 #include <QMenu>
+#include <QTimer>
 
 #include "proto/headers.pb.h"
 #include "util/parented_ptr.h"
@@ -115,6 +116,10 @@ class WTrackTableViewHeader : public QHeaderView {
     void setHeightForFont();
 
     bool m_headerStateRestored;
+    /// muxic: saves the layout shortly after a change. Upstream saves only
+    /// when the view changes its model or goes away, thus a killed Mixxx
+    /// loses the change.
+    QTimer m_saveTimer;
 
     parented_ptr<QMenu> m_pMenu;
     QMap<int, QCheckBox*> m_columnCheckBoxes;

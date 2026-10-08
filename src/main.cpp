@@ -25,6 +25,7 @@
 #include "waveform/waveformwidgetfactory.h"
 #endif
 #include "mixxxmainwindow.h"
+#include "muxic/termsignal/termsignal.h"
 #if defined(__WINDOWS__)
 #include "nativeeventhandlerwin.h"
 #endif
@@ -328,6 +329,8 @@ int main(int argc, char * argv[]) {
 
     // When the last window is closed, terminate the Qt event loop.
     QObject::connect(&app, &MixxxApplication::lastWindowClosed, &app, &MixxxApplication::quit);
+    // muxic: `muxic stop` sends a SIGTERM. Mixxx saves its state before it ends.
+    muxic::installTermSignalHandler(&app);
 
     int exitCode = runMixxx(&app, args);
 

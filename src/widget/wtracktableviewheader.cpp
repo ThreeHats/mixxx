@@ -20,6 +20,9 @@ namespace {
 static const QString kHeaderStateKey = QStringLiteral("header_state_pb");
 static const QString kHeaderSyncKey = QStringLiteral("sync_with_common_header");
 constexpr int kInvalidLogicalIndex = -1;
+// A drag of a column edge gives many resize events. One save follows the
+// last of them.
+constexpr int kSaveDelayMillis = 1000;
 } // namespace
 
 HeaderViewState::HeaderViewState(const WTrackTableViewHeader& headers) {
@@ -194,6 +197,11 @@ WTrackTableViewHeader::WTrackTableViewHeader(Qt::Orientation orientation,
           m_preferredHeight(-1),
           m_hoveredSection(-1),
           m_previousHoveredSection(-1) {
+    m_saveTimer.setSingleShot(true);
+    m_saveTimer.setInterval(kSaveDelayMillis);
+    connect(&m_saveTimer, &QTimer::timeout, this, &WTrackTableViewHeader::saveHeaderState);
+    connect(this, &QHeaderView::sectionMoved, &m_saveTimer, qOverload<>(&QTimer::start));
+    connect(this, &QHeaderView::sectionResized, &m_saveTimer, qOverload<>(&QTimer::start));
 }
 
 void WTrackTableViewHeader::contextMenuEvent(QContextMenuEvent* pEvent) {
@@ -425,6 +433,7 @@ void WTrackTableViewHeader::updateCommonHeaderActions() {
 }
 
 void WTrackTableViewHeader::saveHeaderState() {
+    m_saveTimer.stop();
     TrackModel* pTrackModel = getTrackModel();
     if (!pTrackModel) {
         return;
@@ -544,6 +553,7 @@ void WTrackTableViewHeader::showOrHideColumn(int column) {
         return;
     }
     QCheckBox* pCheckBox = it.value();
+    m_saveTimer.start();
     if (pCheckBox->isChecked()) {
         showSection(column);
         VERIFY_OR_DEBUG_ASSERT(sectionSize(column) >= WTTVH_MINIMUM_SECTION_SIZE) {
