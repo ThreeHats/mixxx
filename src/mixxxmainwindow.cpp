@@ -797,14 +797,9 @@ void MixxxMainWindow::slotUpdateWindowTitle(TrackPointer pTrack) {
     QString appTitle = VersionStore::applicationName();
     QString filePath;
 
-    // If we have a track, use getInfo() to format a summary string and prepend
-    // it to the title.
-    // TODO(rryan): Does this violate Mac App Store policies?
+    // muxic: the title stays the same for each track. OBS finds the window
+    // by its title.
     if (pTrack) {
-        QString trackInfo = pTrack->getInfo();
-        if (!trackInfo.isEmpty()) {
-            appTitle = QString("%1 | %2").arg(trackInfo, appTitle);
-        }
         filePath = pTrack->getLocation();
     }
     setWindowTitle(appTitle);
