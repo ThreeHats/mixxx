@@ -6,6 +6,7 @@
 #include "muxic/relatedtracks/trackrelation.h"
 #include "muxic/relatedtracks/trackrelationstorage.h"
 #include "test/librarytest.h"
+#include "track/cueinfo.h"
 #include "track/keyutils.h"
 #include "track/track.h"
 
@@ -586,4 +587,56 @@ TEST_F(RelatedDecksModelTest, theSuggestionsOfEachDeckCarryItsDeckNumber) {
     // Each deck brings the track that has its tempo.
     EXPECT_TRUE(rows.contains(DeckRow{1, ofDeck1}));
     EXPECT_TRUE(rows.contains(DeckRow{2, ofDeck2}));
+}
+
+TEST_F(RelatedDecksModelTest, theBestSuggestionOfADeckComesFirst) {
+    using mixxx::track::io::key::INVALID;
+    const TrackId deck1 = addTrack(QStringLiteral("-png.mp3"), kReferenceBpm, INVALID);
+    // Score 0: the same tempo.
+    const TrackId exact = addTrack(QStringLiteral("-jpg.mp3"), kReferenceBpm, INVALID);
+    // Score -5: 5 BPM away.
+    const TrackId near = addTrack(QStringLiteral("-vbr.mp3"), kReferenceBpm + 5.0, INVALID);
+    // Score -1: 6 BPM away, with a rating.
+    const TrackId ratedNear = addTrack(QStringLiteral(".flac"), kReferenceBpm + 6.0, INVALID);
+    // Score -9: 12 BPM away, with a hot cue.
+    const TrackId cuedFar = addTrack(QStringLiteral(".aiff"), kReferenceBpm + 12.0, INVALID);
+    // Score -94: 22 BPM away.
+    const TrackId far = addTrack(QStringLiteral(".wav"), kReferenceBpm + 22.0, INVALID);
+    ASSERT_TRUE(far.isValid());
+
+    const TrackPointer pRated = trackCollectionManager()->getTrackById(ratedNear);
+    ASSERT_TRUE(pRated);
+    pRated->setRating(3);
+    trackCollectionManager()->saveTrack(pRated);
+    const TrackPointer pCued = trackCollectionManager()->getTrackById(cuedFar);
+    ASSERT_TRUE(pCued);
+    pCued->createAndAddCue(mixxx::CueType::HotCue,
+            0,
+            mixxx::audio::FramePos(1000),
+            mixxx::audio::FramePos());
+    trackCollectionManager()->saveTrack(pCued);
+
+    m_model.selectSuggestedForDecks(muxic::DeckTrackList{muxic::DeckTrack{1, deck1}});
+
+    const QList<DeckRow> rows = deckRows();
+    ASSERT_EQ(5, rows.size());
+    EXPECT_EQ(exact, rows.at(0).trackId);
+    EXPECT_EQ(ratedNear, rows.at(1).trackId);
+    EXPECT_EQ(near, rows.at(2).trackId);
+    EXPECT_EQ(cuedFar, rows.at(3).trackId);
+    EXPECT_EQ(far, rows.at(4).trackId);
+}
+
+TEST_F(RelatedDecksModelTest, aSuggestionFurtherThanTheMaximumDropsOut) {
+    using mixxx::track::io::key::INVALID;
+    const TrackId deck1 = addTrack(QStringLiteral("-png.mp3"), kReferenceBpm, INVALID);
+    const TrackId inside = addTrack(QStringLiteral("-jpg.mp3"), kReferenceBpm + 24.0, INVALID);
+    const TrackId outside = addTrack(QStringLiteral("-vbr.mp3"), kReferenceBpm + 26.0, INVALID);
+    ASSERT_TRUE(outside.isValid());
+
+    m_model.selectSuggestedForDecks(muxic::DeckTrackList{muxic::DeckTrack{1, deck1}});
+
+    const QList<DeckRow> rows = deckRows();
+    EXPECT_TRUE(rows.contains(DeckRow{1, inside}));
+    EXPECT_FALSE(rows.contains(DeckRow{1, outside}));
 }

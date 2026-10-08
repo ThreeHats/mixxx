@@ -20,20 +20,47 @@ ChromaticKey keyAt(int index) {
 
 } // anonymous namespace
 
-TEST(RelationSuggesterTest, BpmRangesHoldHalfAndDoubleTime) {
-    const QList<RelationSuggester::BpmRange> ranges = RelationSuggester::bpmRanges(128.0);
-    ASSERT_EQ(3, static_cast<int>(ranges.size()));
-    EXPECT_NEAR(64.0 * 0.97, ranges.at(0).lower, 1e-9);
-    EXPECT_NEAR(64.0 * 1.03, ranges.at(0).upper, 1e-9);
-    EXPECT_NEAR(128.0 * 0.97, ranges.at(1).lower, 1e-9);
-    EXPECT_NEAR(128.0 * 1.03, ranges.at(1).upper, 1e-9);
-    EXPECT_NEAR(256.0 * 0.97, ranges.at(2).lower, 1e-9);
-    EXPECT_NEAR(256.0 * 1.03, ranges.at(2).upper, 1e-9);
+TEST(RelationSuggesterTest, BpmDistanceHoldsHalfAndDoubleTime) {
+    EXPECT_DOUBLE_EQ(2.0, RelationSuggester::bpmDistance(128.0, 130.0));
+    EXPECT_DOUBLE_EQ(2.0, RelationSuggester::bpmDistance(128.0, 126.0));
+    // 65 BPM plays as 130 BPM.
+    EXPECT_DOUBLE_EQ(2.0, RelationSuggester::bpmDistance(128.0, 65.0));
+    // 256 BPM plays as 128 BPM.
+    EXPECT_DOUBLE_EQ(0.0, RelationSuggester::bpmDistance(128.0, 256.0));
 }
 
-TEST(RelationSuggesterTest, BpmRangesOfAnUnknownTempoAreEmpty) {
-    EXPECT_TRUE(RelationSuggester::bpmRanges(0.0).isEmpty());
-    EXPECT_TRUE(RelationSuggester::bpmRanges(-1.0).isEmpty());
+TEST(RelationSuggesterTest, BpmDistanceOfAnUnknownTempo) {
+    EXPECT_DOUBLE_EQ(0.0, RelationSuggester::bpmDistance(0.0, 128.0));
+    EXPECT_DOUBLE_EQ(128.0, RelationSuggester::bpmDistance(128.0, 0.0));
+}
+
+TEST(RelationSuggesterTest, BpmPenaltyGrowsFasterAfterTenBpm) {
+    EXPECT_DOUBLE_EQ(0.0, RelationSuggester::bpmPenalty(0.0));
+    EXPECT_DOUBLE_EQ(5.0, RelationSuggester::bpmPenalty(5.0));
+    EXPECT_DOUBLE_EQ(10.0, RelationSuggester::bpmPenalty(10.0));
+    const double step10to12 =
+            RelationSuggester::bpmPenalty(12.0) - RelationSuggester::bpmPenalty(10.0);
+    const double step12to14 =
+            RelationSuggester::bpmPenalty(14.0) - RelationSuggester::bpmPenalty(12.0);
+    EXPECT_GT(step10to12, 2.0);
+    EXPECT_GT(step12to14, step10to12);
+}
+
+TEST(RelationSuggesterTest, ARatingAndACueEachGiveTheSameBoost) {
+    const double plain = RelationSuggester::score(128.0, 128.0, false, false);
+    const double rated = RelationSuggester::score(128.0, 128.0, true, false);
+    const double cued = RelationSuggester::score(128.0, 128.0, false, true);
+    const double both = RelationSuggester::score(128.0, 128.0, true, true);
+    EXPECT_DOUBLE_EQ(RelationSuggester::kRatedBoost, rated - plain);
+    EXPECT_DOUBLE_EQ(RelationSuggester::kCueBoost, cued - plain);
+    EXPECT_DOUBLE_EQ(rated - plain + cued - plain, both - plain);
+}
+
+TEST(RelationSuggesterTest, ACloserTempoRanksHigher) {
+    EXPECT_GT(RelationSuggester::score(128.0, 129.0, false, false),
+            RelationSuggester::score(128.0, 131.0, false, false));
+    EXPECT_GT(RelationSuggester::score(128.0, 64.5, false, false),
+            RelationSuggester::score(128.0, 131.0, false, false));
 }
 
 TEST(RelationSuggesterTest, CompatibleKeysOfAnUnknownKeyAreEmpty) {

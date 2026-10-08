@@ -300,7 +300,8 @@ columns are read-only here. To change a relation, use the sidebar node or
 the track menu.
 
 The panel has one order: the deck, then the rating of the relation, then
-the artist. A click on the header of the panel sorts nothing, and the
+the artist. In "Suggestions" the order is the deck, then the score of the
+suggestion (see Suggestions below), then the artist. A click on the header of the panel sorts nothing, and the
 panel takes no sort column from `[Library],sort_column`. The library
 table owns that control. The sidebar node keeps its sort by a click.
 
@@ -312,6 +313,36 @@ A track that a deck holds has no row, in both modes. It plays already.
 tempo and the key of each deck, with the rules of Suggestions below. The
 panel starts on the button that `[Library] related_panel_suggestions`
 holds, which is "Related" until you push "Suggestions" one time.
+
+### One selection at a time
+
+Only one of the two tables, the library table or the panel, has a
+selection. The track controls act on the table that has it:
+
+- `[Playlist] SelectTrackKnob`, `SelectNextTrack` and `SelectPrevTrack`
+- `[Library] MoveUp`, `MoveDown` and `MoveVertical`
+- `[ChannelN] LoadSelectedTrack` and `LoadSelectedTrackAndPlay`
+- The other `[Library]` controls that act on the selected track: the
+  Auto DJ adds, the rating, the color, the BPM lock and `GoToItem`
+
+Thus the library knob of a controller scrolls the panel and loads from it,
+with no change to the mapping.
+
+To move between the two tables:
+
+- Click a table. A click in the panel makes the panel active. A click in
+  the library table makes the library table active.
+- Set `[Library] related_panel_active`. 1 makes the panel active, 0 makes
+  the library table active. In a MIDI mapping the control is a toggle
+  button: each push changes the table. A script can set 0 or 1.
+
+The table that becomes active gets the keyboard focus. The other table
+loses its selection but keeps its current row. Thus a move back selects the
+row that it had. A panel with no current row selects its first row, which
+is the best suggestion.
+
+If the panel is off, `related_panel_active` 1 shows the panel first. When
+the panel goes off, the library table becomes active again.
 
 ### The panel and the decks
 
@@ -337,13 +368,19 @@ deck change costs more than a read of the library table.
 | `[Library] related_panel_height` | The height of the panel in pixels |
 | `[Library] related_panel_suggestions` | 1 while the panel shows the suggestions |
 
+`[Library] related_panel_active` is a control, not a config key. It starts
+at 0 at each start of Mixxx.
+
 ## Suggestions
 
 The Suggestions view is one SQL query. There is no background job and
 nothing is written.
 
-- Tempo: within 3 % of the tempo of the reference track, of its half tempo,
-  or of its double tempo.
+- Tempo: the tempo distance is the smallest gap, in BPM of the reference
+  track, between the reference tempo and the tempo, the double tempo or
+  the half tempo of the track. A track at 65 BPM plays as 130 BPM, thus
+  for a reference of 128 BPM its distance is 2. A track with a distance of
+  more than 25 BPM is not a suggestion.
 - Key: the same key, the relative major or minor, or one step in each
   direction on the Camelot wheel. This is the set of
   `KeyUtils::getCompatibleKeys()`, which walks the Circle of Fifths.
@@ -358,6 +395,35 @@ nothing is written.
   view needs no index on `library`, because 8 ms is short enough.
 - A read of the table waits 150 ms after the selection changes, thus a
   scroll through the library does not run the query on each row.
+
+### The score
+
+The panel puts the best suggestion of each deck first. A higher score is
+better:
+
+| Part | Points |
+|---|---|
+| Each BPM of tempo distance, up to 10 BPM | -1 |
+| A tempo distance `d` of more than 10 BPM | `-(d + (d - 10)² / 2)` in total |
+| A track rating of 1 to 5 stars | +5 |
+| One or more hot cues or saved loops | +5 |
+
+Each rating from 1 to 5 gives the same 5 points. A rating of 0 gives
+nothing. The main cue, the intro and the outro do not count as a cue,
+because the analysis sets them on each track.
+
+Examples for a reference of 128 BPM:
+
+| Track | Score |
+|---|---|
+| 128 BPM, no rating, no cue | 0 |
+| 134 BPM, rated | -6 + 5 = -1 |
+| 133 BPM | -5 |
+| 140 BPM, with a hot cue | -14 + 5 = -9 |
+| 150 BPM | -94 |
+
+The constants are in `RelationSuggester`. The sidebar node "Suggestions"
+uses the same tempo filter, but it keeps its sort by a click on the header.
 
 ## The track menu
 
@@ -406,7 +472,7 @@ under `[Library]` in the `.kbd.cfg` file.
 | `src/muxic/relatedtracks/trackrelation.h` | The relation value type |
 | `src/muxic/relatedtracks/trackrelationschema.h` | The table and column names |
 | `src/muxic/relatedtracks/trackrelationstorage.{h,cpp}` | The DAO |
-| `src/muxic/relatedtracks/relationsuggester.{h,cpp}` | The tempo and key rules |
+| `src/muxic/relatedtracks/relationsuggester.{h,cpp}` | The tempo and key rules and the score |
 | `src/muxic/relatedtracks/relatedtrackstablemodel.{h,cpp}` | The table model |
 | `src/muxic/relatedtracks/relationtypedelegate.{h,cpp}` | The combo box of the type column |
 | `src/muxic/relatedtracks/relationratingdelegate.{h,cpp}` | The stars of the rating column |
@@ -417,7 +483,7 @@ under `[Library]` in the `.kbd.cfg` file.
 | `src/muxic/relatedtracks/panelplacement.{h,cpp}` | The place of the panel in the splitter |
 | `src/muxic/relatedtracks/relatedtrackspanel.{h,cpp}` | The panel under the library table |
 | `src/test/trackrelationstorage_test.cpp` | The DAO tests |
-| `src/test/relationsuggester_test.cpp` | The tempo and key rules |
+| `src/test/relationsuggester_test.cpp` | The tempo and key rules and the score |
 | `src/test/relatedtracksmodel_test.cpp` | The SQL of the views and the edits |
 | `src/test/relateddeckwatcher_test.cpp` | The decks and the read policy of the panel |
 | `src/test/panelplacement_test.cpp` | The height of the panel and its toggle |

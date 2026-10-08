@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "library/dao/cuedao.h"
 #include "library/dao/trackschema.h"
 #include "library/starrating.h"
 #include "library/trackcollection.h"
@@ -14,6 +15,7 @@
 #include "muxic/relatedtracks/relationtypedelegate.h"
 #include "muxic/relatedtracks/trackrelationschema.h"
 #include "muxic/relatedtracks/trackrelationstorage.h"
+#include "track/cueinfo.h"
 #include "track/track.h"
 #include "util/db/fwdsqlquery.h"
 
@@ -33,6 +35,9 @@ const QString kRelationCountColumn = QStringLiteral("relation_count");
 // reads. The model shows no column that it does not name.
 const QString kDeckNumberColumn = QStringLiteral("deck_number");
 const QString kSortArtistColumn = QStringLiteral("deck_sort_artist");
+// The rank of a suggestion, see RelationSuggester. Only the ORDER BY of the
+// deck view of the suggestions reads it.
+const QString kSuggestionScoreColumn = QStringLiteral("suggestion_score");
 
 // Every view of this model has the same columns, thus the table view keeps
 // its header when the mode changes.
@@ -51,21 +56,24 @@ QString qualified(const QString& column) {
     return QStringLiteral(LIBRARY_TABLE ".") + column;
 }
 
-QString bpmRangeClause(double referenceBpm) {
-    const QList<RelationSuggester::BpmRange> ranges =
-            RelationSuggester::bpmRanges(referenceBpm);
-    if (ranges.isEmpty()) {
+QString bpmDistanceClause(double referenceBpm) {
+    const QString distance = RelationSuggester::bpmDistanceSql(
+            referenceBpm, qualified(LIBRARYTABLE_BPM));
+    if (distance.isEmpty()) {
         return QString();
     }
-    QStringList terms;
-    terms.reserve(ranges.size());
-    for (const auto& range : ranges) {
-        terms.append(QStringLiteral("(%1 BETWEEN %2 AND %3)")
-                             .arg(qualified(LIBRARYTABLE_BPM),
-                                     QString::number(range.lower, 'f', 4),
-                                     QString::number(range.upper, 'f', 4)));
-    }
-    return QChar('(') + terms.join(QStringLiteral(" OR ")) + QChar(')');
+    return QStringLiteral("(%1<=%2)").arg(distance,
+            QString::number(RelationSuggester::kMaxBpmDistance, 'f', 4));
+}
+
+/// True for a library row with a hot cue or a saved loop. SQLite reads the
+/// subselect one time for the whole query.
+QString formatHasCueCondition() {
+    return QStringLiteral("%1 IN (SELECT track_id FROM " CUE_TABLE
+                          " WHERE type IN (%2,%3))")
+            .arg(qualified(LIBRARYTABLE_ID),
+                    QString::number(static_cast<int>(mixxx::CueType::HotCue)),
+                    QString::number(static_cast<int>(mixxx::CueType::Loop)));
 }
 
 QString compatibleKeyClause(mixxx::track::io::key::ChromaticKey referenceKey) {
@@ -320,7 +328,7 @@ QString RelatedTracksTableModel::formatSuggestionConditions(TrackId trackId) con
     if (trackId.isValid()) {
         const TrackPointer pTrack = m_pTrackCollectionManager->getTrackById(trackId);
         if (pTrack) {
-            bpmClause = bpmRangeClause(pTrack->getBpm());
+            bpmClause = bpmDistanceClause(pTrack->getBpm());
             keyClause = compatibleKeyClause(pTrack->getKey());
         }
     }
@@ -397,9 +405,23 @@ QString RelatedTracksTableModel::formatRelatedToDeckBranch(
 
 QString RelatedTracksTableModel::formatSuggestedForDeckBranch(
         const DeckTrack& deckTrack) const {
-    return QStringLiteral("SELECT %1,%2,%3 FROM " LIBRARY_TABLE " WHERE %4 AND %5")
+    double referenceBpm = 0.0;
+    if (deckTrack.trackId.isValid()) {
+        const TrackPointer pTrack = m_pTrackCollectionManager->getTrackById(deckTrack.trackId);
+        if (pTrack) {
+            referenceBpm = pTrack->getBpm();
+        }
+    }
+    const QString scoreColumn =
+            RelationSuggester::scoreSql(referenceBpm,
+                    qualified(LIBRARYTABLE_BPM),
+                    qualified(LIBRARYTABLE_RATING),
+                    formatHasCueCondition()) +
+            QStringLiteral(" AS ") + kSuggestionScoreColumn;
+    return QStringLiteral("SELECT %1,%2,%3,%4 FROM " LIBRARY_TABLE " WHERE %5 AND %6")
             .arg(formatTrackColumns(),
                     formatDeckColumns(deckTrack.deckNumber),
+                    scoreColumn,
                     formatEmptyRelationColumns(),
                     formatSuggestionConditions(deckTrack.trackId),
                     formatDeckTrackExclusion());
@@ -767,6 +789,16 @@ QStringList RelatedTracksTableModel::knownRelationTypes() const {
 }
 
 QString RelatedTracksTableModel::tableColumnSortExpression(int column) const {
+    if (m_mode == Mode::SuggestedForDecks && column == fieldIndex(kDeckNumberColumn)) {
+        // The deck view of the suggestions has one order: the decks in
+        // their own order, the best suggestion of a deck first, then the
+        // artist.
+        return QStringLiteral("%1.%2, %1.%3 DESC, %1.%4 COLLATE NOCASE")
+                .arg(m_tableName,
+                        kDeckNumberColumn,
+                        kSuggestionScoreColumn,
+                        kSortArtistColumn);
+    }
     if (showsDecks() && column == fieldIndex(kDeckNumberColumn)) {
         // The deck view has one order: the decks in their own order, the
         // best relation of a deck first, then the artist.

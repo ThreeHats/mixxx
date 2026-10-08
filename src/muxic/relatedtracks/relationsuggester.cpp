@@ -1,25 +1,84 @@
 #include "muxic/relatedtracks/relationsuggester.h"
 
+#include <QStringList>
+#include <algorithm>
+#include <cmath>
+
 #include "track/keyutils.h"
 
 namespace muxic {
 
+namespace {
+
+QString sqlNumber(double value) {
+    return QString::number(value, 'f', 4);
+}
+
+} // anonymous namespace
+
 // static
-QList<RelationSuggester::BpmRange> RelationSuggester::bpmRanges(
-        double referenceBpm,
-        double tolerance) {
-    QList<BpmRange> ranges;
-    if (referenceBpm <= 0.0 || tolerance < 0.0) {
-        return ranges;
+double RelationSuggester::bpmDistance(double referenceBpm, double bpm) {
+    if (referenceBpm <= 0.0) {
+        return 0.0;
+    }
+    if (bpm <= 0.0) {
+        return referenceBpm;
     }
     // A track at the half or the double tempo mixes as well as one at the
     // same tempo.
-    const double factors[] = {0.5, 1.0, 2.0};
-    for (const double factor : factors) {
-        const double bpm = referenceBpm * factor;
-        ranges.append(BpmRange{bpm * (1.0 - tolerance), bpm * (1.0 + tolerance)});
+    return std::min({std::fabs(bpm - referenceBpm),
+            std::fabs(bpm * 2.0 - referenceBpm),
+            std::fabs(bpm * 0.5 - referenceBpm)});
+}
+
+// static
+double RelationSuggester::bpmPenalty(double distance) {
+    const double steep = std::max(0.0, distance - kSteepBpmDistance);
+    return distance + steep * steep / 2.0;
+}
+
+// static
+double RelationSuggester::score(double referenceBpm, double bpm, bool rated, bool hasCue) {
+    double points = -bpmPenalty(bpmDistance(referenceBpm, bpm));
+    if (rated) {
+        points += kRatedBoost;
     }
-    return ranges;
+    if (hasCue) {
+        points += kCueBoost;
+    }
+    return points;
+}
+
+// static
+QString RelationSuggester::bpmDistanceSql(double referenceBpm, const QString& bpmColumn) {
+    if (referenceBpm <= 0.0) {
+        return QString();
+    }
+    // A NULL tempo counts as zero, as in bpmDistance(). The SQLite min()
+    // with more than one argument returns the smallest argument.
+    const QString bpm = QStringLiteral("IFNULL(%1,0)").arg(bpmColumn);
+    const QString reference = sqlNumber(referenceBpm);
+    return QStringLiteral("(CASE WHEN %1<=0 THEN %2 ELSE min(abs(%1-%2),abs(%1*2-%2),abs(%1*0.5-%2)) END)")
+            .arg(bpm, reference);
+}
+
+// static
+QString RelationSuggester::scoreSql(double referenceBpm,
+        const QString& bpmColumn,
+        const QString& ratingColumn,
+        const QString& hasCueCondition) {
+    QStringList terms;
+    const QString distance = bpmDistanceSql(referenceBpm, bpmColumn);
+    if (!distance.isEmpty()) {
+        const QString steep = QStringLiteral("max(0,%1-%2)")
+                                      .arg(distance, sqlNumber(kSteepBpmDistance));
+        terms.append(QStringLiteral("-(%1+%2*%2/2.0)").arg(distance, steep));
+    }
+    terms.append(QStringLiteral("(CASE WHEN IFNULL(%1,0)>0 THEN %2 ELSE 0 END)")
+                    .arg(ratingColumn, sqlNumber(kRatedBoost)));
+    terms.append(QStringLiteral("(CASE WHEN %1 THEN %2 ELSE 0 END)")
+                    .arg(hasCueCondition, sqlNumber(kCueBoost)));
+    return QChar('(') + terms.join(QChar('+')) + QChar(')');
 }
 
 // static
