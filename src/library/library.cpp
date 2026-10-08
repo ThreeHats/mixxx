@@ -350,6 +350,10 @@ void Library::bindSearchboxWidget(WSearchLineEdit* pSearchboxWidget) {
             &LibraryControl::setLibraryFocus);
 }
 
+void Library::setTrackTableOverride(WTrackTableView* pTrackTable) {
+    m_pLibraryControl->setTrackTableOverride(pTrackTable);
+}
+
 void Library::bindSidebarWidget(WLibrarySidebar* pSidebarWidget) {
     const auto sidebarHoverExpandDelay =
             m_pConfig->getValue(

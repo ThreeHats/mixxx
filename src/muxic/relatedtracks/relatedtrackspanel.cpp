@@ -1,5 +1,6 @@
 #include "muxic/relatedtracks/relatedtrackspanel.h"
 
+#include <QApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QRadioButton>
@@ -7,6 +8,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 
+#include "control/controlpushbutton.h"
 #include "controllers/keyboard/keyboardeventfilter.h"
 #include "library/library.h"
 #include "library/trackcollection.h"
@@ -32,6 +34,9 @@ const ConfigKey kPanelHeightConfigKey(
 const ConfigKey kSuggestionsConfigKey(
         QStringLiteral("[Library]"), QStringLiteral("related_panel_suggestions"));
 
+const ConfigKey kActiveConfigKey(
+        QStringLiteral("[Library]"), QStringLiteral("related_panel_active"));
+
 // The height of the panel before the user moves the splitter, in pixels.
 constexpr int kDefaultPanelHeight = 160;
 
@@ -52,7 +57,10 @@ RelatedTracksPanel::RelatedTracksPanel(QWidget* pParent,
         : QWidget(pParent),
           m_pConfig(pConfig),
           m_pLibrary(pLibrary),
-          m_modelIsLoaded(false) {
+          m_modelIsLoaded(false),
+          m_shown(false),
+          m_active(false),
+          m_activatePending(false) {
     setObjectName(QStringLiteral("RelatedTracksPanel"));
 
     auto* pPanelLayout = new QVBoxLayout(this);
@@ -133,6 +141,19 @@ RelatedTracksPanel::RelatedTracksPanel(QWidget* pParent,
             this,
             &RelatedTracksPanel::slotUpdateNeeded);
 
+    // A controller can move between the two tables with this control. A
+    // click in a table does the same.
+    m_pActiveControl = std::make_unique<ControlPushButton>(kActiveConfigKey);
+    m_pActiveControl->setButtonMode(mixxx::control::ButtonMode::Toggle);
+    connect(m_pActiveControl.get(),
+            &ControlObject::valueChanged,
+            this,
+            &RelatedTracksPanel::slotActiveControlChanged);
+    connect(qApp,
+            &QApplication::focusChanged,
+            this,
+            &RelatedTracksPanel::slotFocusChanged);
+
     updateStatusLabel(DeckTrackList());
 }
 
@@ -158,6 +179,7 @@ QWidget* RelatedTracksPanel::wrapLibraryWidget(WLibrary* pLibraryWidget,
             pLibrary,
             pKeyboard,
             pLibraryWidget->getTrackTableBackgroundColorOpacity());
+    pPanel->m_pLibraryWidget = pLibraryWidget;
 
     pSplitter->addWidget(pLibraryWidget);
     pSplitter->addWidget(pPanel);
@@ -179,6 +201,92 @@ void RelatedTracksPanel::setSplitter(QSplitter* pSplitter) {
             &PanelPlacement::shownChanged,
             m_pDeckWatcher,
             &RelatedDeckWatcher::setActive);
+    connect(m_pPlacement,
+            &PanelPlacement::shownChanged,
+            this,
+            &RelatedTracksPanel::slotShownChanged);
+}
+
+WTrackTableView* RelatedTracksPanel::libraryTrackTable() const {
+    if (m_pLibraryWidget.isNull()) {
+        return nullptr;
+    }
+    return m_pLibraryWidget->getCurrentTrackTableView();
+}
+
+void RelatedTracksPanel::slotActiveControlChanged(double value) {
+    setActive(value > 0.0);
+}
+
+void RelatedTracksPanel::slotShownChanged(bool shown) {
+    m_shown = shown;
+    if (shown && m_activatePending) {
+        setActive(true);
+        return;
+    }
+    if (!shown && m_active) {
+        // A hidden table cannot keep the track controls.
+        setActive(false);
+    }
+}
+
+void RelatedTracksPanel::slotFocusChanged(QWidget* pOld, QWidget* pNew) {
+    Q_UNUSED(pOld);
+    if (pNew == nullptr) {
+        return;
+    }
+    // A click or a key in a table makes that table the active one.
+    if (pNew == m_pTrackTable || m_pTrackTable->isAncestorOf(pNew)) {
+        if (!m_active) {
+            setActive(true);
+        }
+        return;
+    }
+    WTrackTableView* pLibraryTable = libraryTrackTable();
+    if (pLibraryTable != nullptr &&
+            (pNew == pLibraryTable || pLibraryTable->isAncestorOf(pNew))) {
+        if (m_active) {
+            setActive(false);
+        }
+    }
+}
+
+void RelatedTracksPanel::setActive(bool active) {
+    if (active && !m_shown) {
+        // A controller can jump to a hidden panel. Show it first.
+        // The panel comes on screen with a Show event, and
+        // slotShownChanged() makes it active then.
+        m_activatePending = true;
+        ControlObject::set(kShowConfigKey, 1.0);
+        return;
+    }
+    m_activatePending = false;
+    m_active = active;
+    m_pActiveControl->set(active ? 1.0 : 0.0);
+
+    WTrackTableView* pPanelTable = m_pTrackTable;
+    WTrackTableView* pLibraryTable = libraryTrackTable();
+    WTrackTableView* pTo = active ? pPanelTable : pLibraryTable;
+    WTrackTableView* pFrom = active ? pLibraryTable : pPanelTable;
+
+    m_pLibrary->setTrackTableOverride(active ? pPanelTable : nullptr);
+
+    // One table at a time has a selection. The other table keeps its
+    // current row, thus a move back selects the row it had.
+    if (pFrom != nullptr && pFrom->selectionModel() != nullptr) {
+        pFrom->selectionModel()->clearSelection();
+    }
+    if (pTo == nullptr || pTo->model() == nullptr || pTo->selectionModel() == nullptr) {
+        return;
+    }
+    if (!pTo->selectionModel()->hasSelection() && pTo->model()->rowCount() > 0) {
+        const QModelIndex current = pTo->currentIndex();
+        pTo->selectRow(current.isValid() ? current.row() : 0);
+    }
+    if (!pTo->hasFocus()) {
+        // LibraryView::setFocus() hides the QWidget overload with a reason.
+        static_cast<QWidget*>(pTo)->setFocus(Qt::OtherFocusReason);
+    }
 }
 
 void RelatedTracksPanel::slotModeChanged() {

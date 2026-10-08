@@ -33,6 +33,7 @@ class TrackCollectionManager;
 class WSearchLineEdit;
 class WLibrarySidebar;
 class WLibrary;
+class WTrackTableView;
 class QAbstractItemModel;
 
 namespace muxic {
@@ -87,6 +88,8 @@ class Library: public QObject {
     void bindSidebarWidget(WLibrarySidebar* sidebarWidget);
     void bindLibraryWidget(WLibrary* libraryWidget,
                     KeyboardEventFilter* pKeyboard);
+    /// See LibraryControl::setTrackTableOverride().
+    void setTrackTableOverride(WTrackTableView* pTrackTable);
 
     void addFeature(LibraryFeature* feature);
 

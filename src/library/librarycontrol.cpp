@@ -665,6 +665,20 @@ void LibraryControl::bindSearchboxWidget(WSearchLineEdit* pSearchbox) {
             &LibraryControl::searchboxWidgetDeleted);
 }
 
+void LibraryControl::setTrackTableOverride(WTrackTableView* pTrackTable) {
+    m_pTrackTableOverride = pTrackTable;
+}
+
+WTrackTableView* LibraryControl::currentTrackTableView() const {
+    if (m_pTrackTableOverride) {
+        return m_pTrackTableOverride;
+    }
+    if (!m_pLibraryWidget) {
+        return nullptr;
+    }
+    return m_pLibraryWidget->getCurrentTrackTableView();
+}
+
 void LibraryControl::libraryWidgetDeleted() {
     m_pLibraryWidget = nullptr;
 }
@@ -691,7 +705,7 @@ void LibraryControl::slotLoadSelectedTrackToGroup(const QString& group, bool pla
         return;
     }
 
-    WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+    WTrackTableView* pTrackTableView = currentTrackTableView();
     if (pTrackTableView) {
 #ifdef __STEM__
         pTrackTableView->loadSelectedTrackToGroup(group, stemMask, play);
@@ -706,7 +720,7 @@ void LibraryControl::slotLoadSelectedIntoFirstStopped(double v) {
         return;
     }
 
-    WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+    WTrackTableView* pTrackTableView = currentTrackTableView();
     if (pTrackTableView) {
         pTrackTableView->activateSelectedTrack();
     }
@@ -717,7 +731,7 @@ void LibraryControl::slotAutoDjAddTop(double v) {
         return;
     }
 
-    WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+    WTrackTableView* pTrackTableView = currentTrackTableView();
     if (pTrackTableView) {
         pTrackTableView->addToAutoDJTop();
     }
@@ -728,7 +742,7 @@ void LibraryControl::slotAutoDjAddBottom(double v) {
         return;
     }
 
-    WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+    WTrackTableView* pTrackTableView = currentTrackTableView();
     if (pTrackTableView) {
         pTrackTableView->addToAutoDJBottom();
     }
@@ -739,7 +753,7 @@ void LibraryControl::slotAutoDjAddReplace(double v) {
         return;
     }
 
-    WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+    WTrackTableView* pTrackTableView = currentTrackTableView();
     if (pTrackTableView) {
         pTrackTableView->addToAutoDJReplace();
     }
@@ -762,7 +776,7 @@ void LibraryControl::slotSelectTrack(double v) {
         return;
     }
 
-    WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+    WTrackTableView* pTrackTableView = currentTrackTableView();
     if (pTrackTableView) {
         int i = (int)v;
         pTrackTableView->moveSelection(i);
@@ -917,7 +931,7 @@ void LibraryControl::slotMoveTrack(double v) {
         return;
     }
 
-    auto* pTrackTableview = m_pLibraryWidget->getCurrentTrackTableView();
+    auto* pTrackTableview = currentTrackTableView();
     if (!pTrackTableview) {
         // no track table view is currently visible
         return;
@@ -998,6 +1012,8 @@ FocusWidget LibraryControl::getFocusedWidget() {
         return FocusWidget::Searchbar;
     } else if (m_pSidebarWidget && m_pSidebarWidget->hasFocus()) {
         return FocusWidget::Sidebar;
+    } else if (m_pTrackTableOverride && m_pTrackTableOverride->hasFocus()) {
+        return FocusWidget::TracksTable;
     } else if (m_pLibraryWidget && m_pLibraryWidget->getActiveView()->hasFocus()) {
         return FocusWidget::TracksTable;
     } else {
@@ -1032,6 +1048,11 @@ void LibraryControl::setLibraryFocus(FocusWidget newFocusWidget, Qt::FocusReason
         return;
     case FocusWidget::TracksTable:
         VERIFY_OR_DEBUG_ASSERT(m_pLibraryWidget) {
+            return;
+        }
+        if (m_pTrackTableOverride) {
+            activateWindowOf(m_pTrackTableOverride);
+            static_cast<QWidget*>(m_pTrackTableOverride.data())->setFocus(Qt::OtherFocusReason);
             return;
         }
         activateWindowOf(m_pLibraryWidget);
@@ -1119,7 +1140,7 @@ void LibraryControl::slotEditItem(double v) {
         break;
     }
     case FocusWidget::TracksTable: {
-        WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+        WTrackTableView* pTrackTableView = currentTrackTableView();
         if (pTrackTableView) {
             pTrackTableView->editSelectedItem();
         }
@@ -1150,7 +1171,7 @@ void LibraryControl::slotGoToItem(double v) {
         }
         return;
     case FocusWidget::TracksTable: {
-        WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+        WTrackTableView* pTrackTableView = currentTrackTableView();
         if (pTrackTableView) {
             pTrackTableView->activateSelectedTrack();
         }
@@ -1244,7 +1265,7 @@ void LibraryControl::slotToggleBpmLock(double v) {
         return;
     }
 
-    WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+    WTrackTableView* pTrackTableView = currentTrackTableView();
     if (pTrackTableView) {
         pTrackTableView->toggleBpmLock(v > 0);
     }
@@ -1255,7 +1276,7 @@ void LibraryControl::slotTrackColorPrev(double v) {
         return;
     }
 
-    WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+    WTrackTableView* pTrackTableView = currentTrackTableView();
     if (pTrackTableView) {
         pTrackTableView->assignPreviousTrackColor();
     }
@@ -1266,7 +1287,7 @@ void LibraryControl::slotTrackColorNext(double v) {
         return;
     }
 
-    WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+    WTrackTableView* pTrackTableView = currentTrackTableView();
     if (pTrackTableView) {
         pTrackTableView->assignNextTrackColor();
     }
@@ -1277,7 +1298,7 @@ void LibraryControl::slotTrackRatingChangeRequestRelative(int change) {
         return;
     }
 
-    WTrackTableView* pTrackTableView = m_pLibraryWidget->getCurrentTrackTableView();
+    WTrackTableView* pTrackTableView = currentTrackTableView();
     if (pTrackTableView) {
         pTrackTableView->trackRatingChangeRequestRelative(change);
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <memory>
 
 #include "control/controlproxy.h"
@@ -17,6 +18,7 @@ class LibraryControl;
 class WLibrary;
 class WLibrarySidebar;
 class WSearchLineEdit;
+class WTrackTableView;
 class KeyboardEventFilter;
 
 class LoadToGroupController : public QObject {
@@ -62,6 +64,10 @@ class LibraryControl : public QObject {
     void setLibraryFocus(FocusWidget newFocusWidget,
             Qt::FocusReason focusReason = Qt::OtherFocusReason);
     FocusWidget getFocusedWidget();
+    /// Gives the track controls to a track table outside of the library
+    /// widget, for example the table of the Related Tracks panel. nullptr
+    /// gives them back to the library widget.
+    void setTrackTableOverride(WTrackTableView* pTrackTable);
 
   signals:
     void clearSearchIfClearButtonHasFocus();
@@ -228,6 +234,9 @@ class LibraryControl : public QObject {
 
     // Library widgets
     WLibrary* m_pLibraryWidget;
+    QPointer<WTrackTableView> m_pTrackTableOverride;
+    /// The track table that the track controls act on.
+    WTrackTableView* currentTrackTableView() const;
     WLibrarySidebar* m_pSidebarWidget;
     WSearchLineEdit* m_pSearchbox;
 
