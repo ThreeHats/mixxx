@@ -3,6 +3,7 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QTimer>
 #include <memory>
 
 #include "preferences/usersettings.h"
@@ -38,6 +39,12 @@ class LibraryWindowManager : public QObject {
         return m_pWindow != nullptr;
     }
 
+    /// The time from the close of the window to the move of the library
+    /// back to the main window. Tests set a short time.
+    void setCloseDelayMillis(int millis) {
+        m_closeTimer.setInterval(millis);
+    }
+
   private slots:
     void slotShowControlChanged(double value);
     /// The connection of this slot is queued, thus it reads the control and
@@ -56,6 +63,13 @@ class LibraryWindowManager : public QObject {
     void detach();
     void attach();
     void onCloseRequested(quint64 generation);
+    /// Moves the library back after the close delay. A quit of Mixxx in the
+    /// delay keeps the window state for the next start.
+    void slotCloseTimeout();
+    /// Opens the maximized library page if the library is in the main window
+    /// but has no room there. Waits for the layout of the main window.
+    void scheduleRoomCheck();
+    void checkLibraryHasRoom();
     /// Look for the library area of the skin, and keep it together with the
     /// places that show it. Return false if the skin has no such area.
     bool collectLibraryArea(QWidget* pSkinRoot);
@@ -73,6 +87,10 @@ class LibraryWindowManager : public QObject {
     /// The count of windows that the manager made. A close that arrives late
     /// names the window that asked for it.
     quint64 m_windowGeneration;
+    /// The generation of the window whose close waits in m_closeTimer.
+    quint64 m_closingGeneration;
+    QTimer m_closeTimer;
+    QTimer m_roomTimer;
     parented_ptr<ControlProxy> m_pShowControl;
     parented_ptr<ControlProxy> m_pMaximizedControl;
 };

@@ -21,6 +21,18 @@ const ConfigKey kShowConfigKey(
 const ConfigKey kMaximizedConfigKey(
         QStringLiteral("[Skin]"), QStringLiteral("show_maximized_library"));
 
+// A quit of the desktop session or of the app from the dock closes each
+// window, often the library window first. The library comes back only after
+// this delay, thus a quit keeps the window state for the next start.
+constexpr int kCloseDelayMillis = 1000;
+
+// The main window needs this time after the start or after the library
+// comes back to lay out its pages.
+constexpr int kRoomCheckDelayMillis = 1500;
+
+// A library area lower than this shows no useful row.
+constexpr int kMinLibraryHeight = 100;
+
 } // namespace
 
 LibraryWindowManager::LibraryWindowManager(UserSettingsPointer pConfig,
@@ -32,11 +44,18 @@ LibraryWindowManager::LibraryWindowManager(UserSettingsPointer pConfig,
           m_pMainWindow(pMainWindow),
           m_pKeyboard(pKeyboard),
           m_windowGeneration(0),
+          m_closingGeneration(0),
           m_pShowControl(make_parented<ControlProxy>(kShowConfigKey, this)),
           m_pMaximizedControl(
                   make_parented<ControlProxy>(kMaximizedConfigKey, this)) {
     m_pShowControl->connectValueChanged(
             this, &LibraryWindowManager::slotShowControlChanged);
+    m_closeTimer.setSingleShot(true);
+    m_closeTimer.setInterval(kCloseDelayMillis);
+    connect(&m_closeTimer, &QTimer::timeout, this, &LibraryWindowManager::slotCloseTimeout);
+    m_roomTimer.setSingleShot(true);
+    m_roomTimer.setInterval(kRoomCheckDelayMillis);
+    connect(&m_roomTimer, &QTimer::timeout, this, &LibraryWindowManager::checkLibraryHasRoom);
     // A skin writes this control back when the page of the stack changes. A
     // queued connection keeps the manager out of that chain.
     m_pMaximizedControl->connectValueChanged(this,
@@ -63,6 +82,8 @@ void LibraryWindowManager::setSkin(QWidget* pSkinRoot) {
     }
     if (m_pShowControl->toBool()) {
         detach();
+    } else {
+        scheduleRoomCheck();
     }
 }
 
@@ -78,6 +99,7 @@ void LibraryWindowManager::slotShowControlChanged(double value) {
         detach();
     } else {
         attach();
+        scheduleRoomCheck();
     }
 }
 
@@ -95,8 +117,42 @@ void LibraryWindowManager::onCloseRequested(quint64 generation) {
     if (generation != m_windowGeneration) {
         return;
     }
+    m_closingGeneration = generation;
+    m_closeTimer.start();
+}
+
+void LibraryWindowManager::slotCloseTimeout() {
+    // The library came back and went out again in the delay. The new window
+    // stays open.
+    if (m_closingGeneration != m_windowGeneration || !m_pWindow) {
+        return;
+    }
     attach();
     m_pShowControl->set(0.0);
+    scheduleRoomCheck();
+}
+
+void LibraryWindowManager::scheduleRoomCheck() {
+    m_roomTimer.start();
+}
+
+void LibraryWindowManager::checkLibraryHasRoom() {
+    if (isDetached() || m_pMaximizedControl->toBool() || m_pMainWindow.isNull() ||
+            !m_pMainWindow->isVisible()) {
+        return;
+    }
+    const WSingletonContainer* pContainer = visibleContainer();
+    if (pContainer == nullptr) {
+        return;
+    }
+    if (pContainer->isVisible() && pContainer->height() >= kMinLibraryHeight) {
+        return;
+    }
+    // The decks and the waveforms take the whole main window. Without this
+    // the library is on no screen.
+    kLogger.info() << "The library has no room in the main window."
+                   << "Showing the maximized library.";
+    m_pMaximizedControl->set(1.0);
 }
 
 bool LibraryWindowManager::collectLibraryArea(QWidget* pSkinRoot) {

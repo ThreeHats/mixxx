@@ -18,11 +18,36 @@ moves the widget that the skin builds for the library.
 | The close button of the window manager | The library comes back to the main window |
 
 The window never keeps the library for itself. Each way to close it puts the
-library back in the main window.
+library back in the main window, one second after the close.
 
 The state persists. If the library was in its own window at the last exit,
 Mixxx opens that window again at the next start, with the same size, the same
 position and the same screen.
+
+### A quit keeps the window state
+
+A quit of the app from the dock or the top bar, and a logout, close each
+window of Mixxx. The library window often gets its close first. Before the
+fix, that close put the library back and wrote `show_library_window 0`, thus
+the next start had no library window. Now the library comes back only one
+second after the close. A quit in that second keeps the value 1, and the next
+start opens the window again.
+
+### A library with no room
+
+The main window can give all of its height to the decks and the waveforms,
+for example LateNight with four stem waveforms in a window of 1000 pixels.
+The library is then on no screen. When the library is in the main window,
+1.5 seconds after the start and after the library comes back, the fork reads
+the height of the library area. Below 100 pixels it sets
+`[Skin],show_maximized_library` to 1 (the "BIG LIBRARY" page) and writes one
+line to the log:
+
+```
+LibraryWindowManager - The library has no room in the main window. Showing the maximized library.
+```
+
+Push "BIG LIBRARY" or `Space` to go back to the waveforms.
 
 ## The control
 

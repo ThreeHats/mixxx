@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QDomDocument>
 #include <QDomElement>
+#include <QTest>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <memory>
@@ -20,6 +21,9 @@ namespace {
 const ConfigKey kShowKey(QStringLiteral("[Skin]"), QStringLiteral("show_library_window"));
 const ConfigKey kMaximizedKey(
         QStringLiteral("[Skin]"), QStringLiteral("show_maximized_library"));
+// The tests wait this long for a close to move the library back.
+constexpr int kTestCloseDelayMillis = 20;
+constexpr int kTestWaitMillis = 100;
 const QString kLibrarySingleton = QStringLiteral("LibrarySingleton");
 const QString kPreviewSingleton = QStringLiteral("PreviewSingleton");
 
@@ -77,6 +81,7 @@ class LibraryWindowManagerTest : public MixxxTest {
 
         m_pManager = std::make_unique<LibraryWindowManager>(
                 config(), m_pMainWindow.get(), nullptr);
+        m_pManager->setCloseDelayMillis(kTestCloseDelayMillis);
     }
 
     void TearDown() override {
@@ -208,11 +213,29 @@ TEST_F(LibraryWindowManagerTest, AClosedWindowGivesTheLibraryBack) {
     // The window accepts the close, because a refused close also stops the
     // logout of the desktop session.
     EXPECT_TRUE(pWindow->close());
-    QApplication::processEvents();
+    QTest::qWait(kTestWaitMillis);
 
     EXPECT_FALSE(m_pManager->isDetached());
     EXPECT_EQ(m_pLibrarySlotA, m_pLibraryArea->parentWidget());
     EXPECT_FALSE(m_pShowControl->toBool());
+}
+
+TEST_F(LibraryWindowManagerTest, AQuitInTheCloseDelayKeepsTheWindowState) {
+    m_pManager->setSkin(m_pSkinRoot);
+    setShow(true);
+    WLibraryWindow* pWindow = findWindow();
+    ASSERT_NE(nullptr, pWindow);
+
+    // A quit of the desktop session closes the library window, then Mixxx
+    // stops before the delay ends.
+    pWindow->close();
+    QApplication::processEvents();
+    EXPECT_TRUE(m_pShowControl->toBool());
+    m_pManager.reset();
+
+    // The library is back in the skin, and the next start opens the window.
+    EXPECT_EQ(m_pLibrarySlotA, m_pLibraryArea->parentWidget());
+    EXPECT_TRUE(m_pShowControl->toBool());
 }
 
 TEST_F(LibraryWindowManagerTest, ALateCloseLeavesTheNewWindowOpen) {
@@ -226,7 +249,7 @@ TEST_F(LibraryWindowManagerTest, ALateCloseLeavesTheNewWindowOpen) {
     pWindow->close();
     setShow(false);
     setShow(true);
-    QApplication::processEvents();
+    QTest::qWait(kTestWaitMillis);
 
     EXPECT_TRUE(m_pManager->isDetached());
     EXPECT_TRUE(m_pShowControl->toBool());
