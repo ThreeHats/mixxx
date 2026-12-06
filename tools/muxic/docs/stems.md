@@ -20,6 +20,9 @@ gets the cues, the grid and the tags of the source track.
 5. The new track gets the cues, the loops, the grid, the key, the BPM lock,
    the rating, the color, the comment and the ReplayGain of the source
    track.
+6. The new track takes the place of the source track in the playlists, the
+   crates and the stopped decks. The section "The stem file in place of the
+   source track" gives the rules.
 
 The stem file holds five stereo streams: the source mix, then Drums, Bass,
 Other and Vocals. This order and this count are what the stem reader of Mixxx
@@ -58,6 +61,7 @@ group `[Stems]`.
 | `MuxerPath` | `MP4Box` | The program that muxes and writes the manifest |
 | `OutputMode` | `source` | `source` writes next to the source file. `custom` writes in `OutputDirectory` |
 | `OutputDirectory` | empty | The directory for `custom` |
+| `ReplaceInPlace` | `1` | `1` puts the stem track in place of the source track. `0` adds the stem track and changes nothing else |
 
 ### Placeholders
 
@@ -151,6 +155,64 @@ stop of Mixxx in the middle leaves nothing but the work directory.
 The job removes only the files that it made: the work directory and its own
 `.part` file. It never removes the stem file of an earlier run. A conversion
 that finds its output file in place stops with a message.
+
+## The stem file in place of the source track
+
+A conversion that ends puts the stem track where the source track was. The
+item **Use the stem file in place of the source track** in **Preferences >
+Stems** turns this off.
+
+What changes:
+
+- Each row of the source track in a playlist and in the Auto DJ queue gets
+  the stem track. The row keeps its position. A playlist that holds the
+  stem track already loses the row of the source track.
+- The history playlists keep the source track, because they tell what was
+  played.
+- Each crate of the source track gets the stem track and loses the source
+  track.
+- The stem track gets the play counter and the date of the source track. It
+  gets the energy, the danceability and the tags of `muxic_track_meta` where
+  it has none. The relations of the source track in `muxic_track_relations`
+  go to the stem track.
+- Mixxx hides the source track. You find it in **Hidden Tracks**. Its file
+  stays where it is, and Plex and beets see no change.
+- A stopped deck that holds the source track loads the stem track at the
+  same play position. A deck that plays keeps the source track. The next
+  load from a playlist gets the stem track.
+
+The table `muxic_stem_links` holds one row for each stem track in place:
+`stem_track_id` and `source_track_id`, both `library.id` values. Each
+column is unique. The fork makes the table with CREATE TABLE IF NOT EXISTS
+when the database opens, and a purge of one of the two tracks removes the
+row. Mixxx writes the row before it changes a playlist, and removes it
+after the playlists have the source track again. The hub reads the row to
+give Plex the source file, thus a playlist must never hold a stem track in
+place with no row.
+
+Two items of **Stems** in the track menu work on tracks that are in the
+library already:
+
+- **Use Stem File in Place of Original** does the change above for each
+  selected track. Select the source track or its stem track. The stem file
+  must exist at the path that the output settings give. For a selected stem
+  track, the source track is the track of the library in the same directory
+  with the same name. A stem track that has cue points keeps its cues, its
+  grid and its tags. A stem track with no cue points gets them from the
+  source track.
+- **Use Original** puts the source track back. Select the stem track, or
+  the source track in **Hidden Tracks**. The source track is visible again.
+  It gets the cues, the grid, the tags and the play counter of the stem
+  track, because the stem track was the track in use. It takes its rows in
+  the playlists and the crates back. A stopped deck that holds the stem
+  track loads the source track. The stem track and the stem file stay in
+  the library.
+
+A track is in one link at most. A track of a link cannot go into a second
+link. Use **Use Original** first.
+
+The code is in `src/stems/stemswap.cpp` and `src/stems/stemlinkdao.cpp`.
+`PlaylistDAO::replaceTrackInPlaylists` changes the rows.
 
 ## The conversion window
 
@@ -299,11 +361,28 @@ This is a bug of Mixxx, thus the owner can report the change.
 
 ## How the muxic rig sees it
 
-The fork adds no table and no column. The new stem file is a normal row in
-`library` and normal rows in `cues`, thus the hub tools
-(`hub/muxichub/mixxxdb.py`, the dedupe tool, the long-track tool) read it with
-no change. The hub sees the source track and the stem track as two tracks
-with the same tags.
+The new stem file is a normal row in `library` and normal rows in `cues`.
+The fork adds one table, `muxic_stem_links`, and no column.
+
+Plex does not index a `.stem.mp4` file, and the playlist sync of the hub
+matches tracks by file path. The hub thus reads `muxic_stem_links`
+(`hub/muxichub/mixxxdb.py`):
+
+- When the hub reads a Mixxx playlist, a stem track in place gives the path
+  of its source track. Plex gets the source file.
+- When the hub writes a Mixxx playlist, a source path with a stem track in
+  place gets the row of the stem track. If the stem file is gone, the row
+  of the source track goes in and the source track is visible again.
+- The baselines of the sync hold source paths. A change of a track to its
+  stem track is thus no change for the sync.
+- The duplicate check leaves `.stem.mp4` files out. A stem file carries the
+  tags and the length of its source track, and the lossless source would
+  win over it.
+- When the duplicate check folds a second copy into a source track with a
+  stem track in place, the rows of the copy go to the stem track.
+
+The other hub tools read the visible rows of `library`, thus they work on
+the stem track and not on the hidden source track.
 
 ## What is not done
 
@@ -313,7 +392,12 @@ with the same tags.
   from 5 % to 70 %.
 - Two conversions of one track at the same time are refused. The second one
   fails with a message, because both would write one file.
-- No delete of the source track. The library holds both tracks.
+- No delete of the source track. The library holds both tracks, and the
+  source track is hidden while the stem track is in its place.
+- A deck that plays the source track at the end of a conversion keeps it. A
+  cue that you set on that deck after the change stays on the source track.
+- No move of a stem link when a file moves. The link holds track ids, thus a
+  move of a file inside Mixxx keeps it.
 - A cover image that lives in a file next to the track, and not in the tags,
   does not go into the stem file. MP4Box gets only the image that TagLib
   reads out of the source file.

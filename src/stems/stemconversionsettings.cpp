@@ -31,6 +31,8 @@ const QString StemConversionSettings::kMuxerPathItem = QStringLiteral("MuxerPath
 const QString StemConversionSettings::kOutputModeItem = QStringLiteral("OutputMode");
 const QString StemConversionSettings::kOutputDirectoryItem =
         QStringLiteral("OutputDirectory");
+const QString StemConversionSettings::kReplaceInPlaceItem =
+        QStringLiteral("ReplaceInPlace");
 
 // static
 QString StemConversionSettings::defaultSeparatorCommand() {
@@ -79,6 +81,8 @@ StemConversionSettings StemConversionSettings::readFrom(
             : StemOutputMode::SourceDirectory;
     settings.m_outputDirectory = pConfig->getValue(
             ConfigKey(kConfigGroup, kOutputDirectoryItem), QString());
+    settings.m_replaceInPlace = pConfig->getValue(
+            ConfigKey(kConfigGroup, kReplaceInPlaceItem), true);
     return settings;
 }
 
@@ -95,6 +99,7 @@ void StemConversionSettings::writeTo(const UserSettingsPointer& pConfig) const {
                     ? kCustomDirectoryValue
                     : kSourceDirectoryValue);
     pConfig->setValue(ConfigKey(kConfigGroup, kOutputDirectoryItem), m_outputDirectory);
+    pConfig->setValue(ConfigKey(kConfigGroup, kReplaceInPlaceItem), m_replaceInPlace);
 }
 
 QString StemConversionSettings::outputFilePathFor(const QString& sourceFilePath) const {

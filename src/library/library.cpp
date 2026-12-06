@@ -85,6 +85,16 @@ Library::Library(
                   mixxx::library::prefs::kKeyNotationConfigKey, false)) {
     qRegisterMetaType<LibraryRemovalType>("LibraryRemovalType");
 
+#ifdef __STEM__
+    // A stem track that takes the place of its source track goes on the
+    // stopped decks that hold the source track.
+    connect(m_pStemConversionManager,
+            &mixxx::StemConversionManager::loadTrackToPlayer,
+            this,
+            &Library::slotLoadTrackToPlayer);
+    m_pStemConversionManager->setDeckSwapEnabled(true);
+#endif
+
     connect(m_pTrackCollectionManager,
             &TrackCollectionManager::libraryScanFinished,
             this,

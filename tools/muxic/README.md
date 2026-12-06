@@ -38,9 +38,10 @@ library data that only this fork has, one directory for each feature. The
 tests are in `src/test/`. To see each line that the fork changed in an
 upstream file, run `git diff upstream/main...muxic --stat`.
 
-The fork tables are `muxic_track_relations` and `muxic_track_meta`. The
-muxic hub reads and writes the two tables. Each page gives the exact schema
-and the rules for the hub.
+The fork tables are `muxic_track_relations`, `muxic_track_meta` and
+`muxic_stem_links`. The muxic hub reads and writes the first two tables. It
+only reads `muxic_stem_links`, which Mixxx writes. Each page gives the exact
+schema and the rules for the hub.
 
 ## Tests
 

@@ -35,6 +35,7 @@ class StemConversionSettings {
     static const QString kMuxerPathItem;
     static const QString kOutputModeItem;
     static const QString kOutputDirectoryItem;
+    static const QString kReplaceInPlaceItem;
 
     static QString defaultSeparatorCommand();
     static QString defaultModel();
@@ -88,6 +89,15 @@ class StemConversionSettings {
         m_outputDirectory = directory;
     }
 
+    /// True if the stem track of a conversion takes the place of the source
+    /// track in the playlists, the crates and the decks.
+    bool replaceInPlace() const {
+        return m_replaceInPlace;
+    }
+    void setReplaceInPlace(bool replaceInPlace) {
+        m_replaceInPlace = replaceInPlace;
+    }
+
     /// The path of the stem file that a source file gets.
     QString outputFilePathFor(const QString& sourceFilePath) const;
 
@@ -98,6 +108,7 @@ class StemConversionSettings {
     QString m_muxerPath = defaultMuxerPath();
     StemOutputMode m_outputMode = StemOutputMode::SourceDirectory;
     QString m_outputDirectory;
+    bool m_replaceInPlace = true;
 };
 
 /// The name of a stem in the stem manifest, for example "Drums".

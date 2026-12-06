@@ -1152,6 +1152,100 @@ void PlaylistDAO::removeTracksFromPlaylists(const QList<TrackId>& trackIds, bool
     emit tracksRemoved(playlistIds);
 }
 
+bool PlaylistDAO::replaceTrackInPlaylists(TrackId oldTrackId,
+        TrackId newTrackId,
+        QSet<int>* pPlaylistIds) {
+    QSet<int> playlistIds;
+    if (pPlaylistIds) {
+        pPlaylistIds->clear();
+    }
+    if (!oldTrackId.isValid() || !newTrackId.isValid() || oldTrackId == newTrackId) {
+        return false;
+    }
+
+    struct Row {
+        int id;
+        int playlistId;
+        int position;
+    };
+    QList<Row> rows;
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "SELECT PlaylistTracks.id, PlaylistTracks.playlist_id, "
+            "PlaylistTracks.position FROM PlaylistTracks "
+            "JOIN Playlists ON Playlists.id=PlaylistTracks.playlist_id "
+            "WHERE PlaylistTracks.track_id=:track_id AND Playlists.hidden!=:set_log"));
+    query.bindValue(":track_id", oldTrackId.toVariant());
+    query.bindValue(":set_log", static_cast<int>(PLHT_SET_LOG));
+    if (!query.exec()) {
+        LOG_FAILED_QUERY(query);
+        return false;
+    }
+    while (query.next()) {
+        rows.append(Row{query.value(0).toInt(), query.value(1).toInt(), query.value(2).toInt()});
+    }
+    if (rows.isEmpty()) {
+        return true;
+    }
+
+    // A playlist that held the new track before the call gets no second
+    // copy of it.
+    QSet<int> playlistsWithNewTrack;
+    for (const Row& row : std::as_const(rows)) {
+        if (m_playlistsTrackIsIn.contains(newTrackId, row.playlistId)) {
+            playlistsWithNewTrack.insert(row.playlistId);
+        }
+    }
+
+    ScopedTransaction transaction(m_database);
+    QList<Row> replacedRows;
+    for (const Row& row : std::as_const(rows)) {
+        if (playlistsWithNewTrack.contains(row.playlistId)) {
+            if (!playlistIds.contains(row.playlistId)) {
+                // Removes each row of the old track and emits trackRemoved.
+                removeTracksFromPlaylistByIdInner(row.playlistId, oldTrackId);
+            }
+            playlistIds.insert(row.playlistId);
+            continue;
+        }
+        query.prepare(QStringLiteral(
+                "UPDATE PlaylistTracks SET track_id=:new_id WHERE id=:id"));
+        query.bindValue(":new_id", newTrackId.toVariant());
+        query.bindValue(":id", row.id);
+        if (!query.exec()) {
+            LOG_FAILED_QUERY(query);
+            // The transaction rolls back. A playlist that lost rows of
+            // the old track above has them again, thus the cache gets
+            // them again.
+            for (const int playlistId : std::as_const(playlistIds)) {
+                if (playlistsWithNewTrack.contains(playlistId)) {
+                    m_playlistsTrackIsIn.insert(oldTrackId, playlistId);
+                }
+            }
+            return false;
+        }
+        replacedRows.append(row);
+        playlistIds.insert(row.playlistId);
+    }
+    transaction.commit();
+
+    for (const Row& row : std::as_const(replacedRows)) {
+        m_playlistsTrackIsIn.remove(oldTrackId, row.playlistId);
+    }
+    for (const Row& row : std::as_const(replacedRows)) {
+        m_playlistsTrackIsIn.insert(newTrackId, row.playlistId);
+        emit trackRemoved(row.playlistId, oldTrackId, row.position);
+        emit trackAdded(row.playlistId, newTrackId, row.position);
+    }
+
+    emit playlistContentChanged(playlistIds);
+    emit tracksAdded(playlistIds);
+    if (pPlaylistIds) {
+        *pPlaylistIds = playlistIds;
+    }
+    return true;
+}
+
 int PlaylistDAO::tracksInPlaylist(const int playlistId) const {
     QSqlQuery query(m_database);
     query.prepare(QStringLiteral(

@@ -81,6 +81,7 @@ void TrackCollection::connectDatabase(const QSqlDatabase& database) {
     m_libraryHashDao.initialize(database);
     m_crates.connectDatabase(database);
     m_muxicTrackMetaDao.initialize(database);
+    m_stemLinkDao.initialize(database);
     m_trackRelations.connectDatabase(database);
 }
 
@@ -92,6 +93,7 @@ void TrackCollection::disconnectDatabase() {
     m_trackDao.finish();
     m_crates.disconnectDatabase();
     m_muxicTrackMetaDao.finish();
+    m_stemLinkDao.finish();
     m_trackRelations.disconnectDatabase();
 }
 
@@ -415,6 +417,9 @@ bool TrackCollection::purgeTracks(
         return false;
     }
     VERIFY_OR_DEBUG_ASSERT(m_trackRelations.onPurgingTracks(trackIds)) {
+        return false;
+    }
+    VERIFY_OR_DEBUG_ASSERT(m_stemLinkDao.onPurgingTracks(trackIds)) {
         return false;
     }
     VERIFY_OR_DEBUG_ASSERT(transaction.commit()) {

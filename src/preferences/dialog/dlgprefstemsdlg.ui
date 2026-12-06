@@ -137,6 +137,16 @@
         </item>
        </layout>
       </item>
+      <item>
+       <widget class="QCheckBox" name="replaceInPlaceCheckBox">
+        <property name="text">
+         <string>Use the stem file in place of the source track</string>
+        </property>
+        <property name="toolTip">
+         <string>The stem track takes the place of the source track in the playlists, the crates and each stopped deck. The source track is hidden and its file stays.</string>
+        </property>
+       </widget>
+      </item>
      </layout>
     </widget>
    </item>

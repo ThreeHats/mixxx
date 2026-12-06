@@ -167,6 +167,8 @@ class WTrackMenu : public QMenu {
 #ifdef __STEM__
     // Stem conversion
     void slotConvertToStems();
+    void slotUseStemsInPlace();
+    void slotUseOriginals();
     void slotShowStemConversions();
 #endif
 
@@ -380,6 +382,8 @@ class WTrackMenu : public QMenu {
     // Stem conversion
     parented_ptr<QMenu> m_pStemsMenu;
     parented_ptr<QAction> m_pConvertToStemsAction;
+    parented_ptr<QAction> m_pUseStemsInPlaceAction;
+    parented_ptr<QAction> m_pUseOriginalsAction;
     parented_ptr<QAction> m_pShowStemConversionsAction;
 #endif
 

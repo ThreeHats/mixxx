@@ -63,6 +63,12 @@ class TrackRelationStorage : public QObject, public virtual /*implements*/ SqlSt
     /// Returns the number of rows that it removed.
     int removeAllRelationsOfTracks(const QList<TrackId>& trackIds);
 
+    /// Gives the relations of one track to another track, for a stem
+    /// track that stands in place of its source track. A relation that
+    /// the other track has already, and the relation between the two
+    /// tracks, stay as they are. Returns the number of rows that moved.
+    int moveRelationsOfTrack(TrackId fromTrackId, TrackId toTrackId);
+
     /// TrackCollection calls this in the purge transaction.
     bool onPurgingTracks(const QList<TrackId>& trackIds);
     /// TrackCollection calls this after it commits the purge.

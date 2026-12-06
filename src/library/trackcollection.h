@@ -16,6 +16,7 @@
 #include "muxic/librarycolumns/trackmetadao.h"
 #include "muxic/relatedtracks/trackrelationstorage.h"
 #include "preferences/usersettings.h"
+#include "stems/stemlinkdao.h"
 #include "util/thread_affinity.h"
 
 // forward declaration(s)
@@ -79,6 +80,10 @@ class TrackCollection : public QObject,
     muxic::TrackMetaDao& getMuxicTrackMetaDAO() {
         DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
         return m_muxicTrackMetaDao;
+    }
+    mixxx::StemLinkDao& stemLinks() {
+        DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
+        return m_stemLinkDao;
     }
 
     void connectTrackSource(QSharedPointer<BaseTrackCache> pTrackSource);
@@ -192,6 +197,7 @@ class TrackCollection : public QObject,
     LibraryHashDAO m_libraryHashDao;
     TrackDAO m_trackDao;
     muxic::TrackMetaDao m_muxicTrackMetaDao;
+    mixxx::StemLinkDao m_stemLinkDao;
 
     QSharedPointer<BaseTrackCache> m_pTrackSource;
 };

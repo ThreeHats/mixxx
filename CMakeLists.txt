@@ -1533,6 +1533,7 @@ add_library(
   src/muxic/relatedtracks/relationsuggester.cpp
   src/muxic/relatedtracks/relationtypedelegate.cpp
   src/muxic/relatedtracks/trackrelationstorage.cpp
+  src/stems/stemlinkdao.cpp
   src/nativeeventhandlerwin.cpp
   src/network/jsonwebtask.cpp
   src/network/networktask.cpp
@@ -2893,6 +2894,7 @@ if(STEM)
       src/stems/stemconversionjob.cpp
       src/stems/stemconversionmanager.cpp
       src/stems/stemconversionsettings.cpp
+      src/stems/stemswap.cpp
       src/stems/stemtrackcopy.cpp
       src/track/steminfoimporter.cpp
       src/track/steminfo.cpp
@@ -3050,6 +3052,8 @@ if(BUILD_TESTING)
       src/test/steminfotest.cpp
       src/test/stemcontrolobjecttest.cpp
       src/test/stemconversion_test.cpp
+      src/test/stemdeckswap_test.cpp
+      src/test/stemswap_test.cpp
       src/test/stemwaveformtest.cpp
     )
   endif()

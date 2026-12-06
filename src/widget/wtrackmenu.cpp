@@ -629,6 +629,19 @@ void WTrackMenu::createActions() {
                 this,
                 &WTrackMenu::slotConvertToStems);
 
+        m_pUseStemsInPlaceAction = make_parented<QAction>(
+                tr("Use Stem File in Place of Original"), this);
+        connect(m_pUseStemsInPlaceAction,
+                &QAction::triggered,
+                this,
+                &WTrackMenu::slotUseStemsInPlace);
+
+        m_pUseOriginalsAction = make_parented<QAction>(tr("Use Original"), this);
+        connect(m_pUseOriginalsAction,
+                &QAction::triggered,
+                this,
+                &WTrackMenu::slotUseOriginals);
+
         m_pShowStemConversionsAction =
                 make_parented<QAction>(tr("Show Conversions..."), this);
         connect(m_pShowStemConversionsAction,
@@ -827,6 +840,8 @@ void WTrackMenu::setupActions() {
 #ifdef __STEM__
     if (featureIsEnabled(Feature::Stems)) {
         m_pStemsMenu->addAction(m_pConvertToStemsAction);
+        m_pStemsMenu->addAction(m_pUseStemsInPlaceAction);
+        m_pStemsMenu->addAction(m_pUseOriginalsAction);
         m_pStemsMenu->addAction(m_pShowStemConversionsAction);
         addMenu(m_pStemsMenu);
     }
@@ -1919,6 +1934,42 @@ void WTrackMenu::slotConvertToStems() {
     }
     pManager->enqueue(getTrackPointers());
     slotShowStemConversions();
+}
+
+void WTrackMenu::slotUseStemsInPlace() {
+    if (isEmpty() || !m_pLibrary) {
+        return;
+    }
+    mixxx::StemConversionManager* pManager = m_pLibrary->stemConversionManager();
+    VERIFY_OR_DEBUG_ASSERT(pManager) {
+        return;
+    }
+    const auto summary = pManager->useStemsInPlace(getTrackPointers());
+    if (!summary.messages.isEmpty()) {
+        QMessageBox::information(parentWidget(),
+                tr("Use Stem File in Place of Original"),
+                tr("%n track(s) changed.", "", summary.changed) +
+                        QStringLiteral("\n\n") +
+                        summary.messages.join(QLatin1Char('\n')));
+    }
+}
+
+void WTrackMenu::slotUseOriginals() {
+    if (isEmpty() || !m_pLibrary) {
+        return;
+    }
+    mixxx::StemConversionManager* pManager = m_pLibrary->stemConversionManager();
+    VERIFY_OR_DEBUG_ASSERT(pManager) {
+        return;
+    }
+    const auto summary = pManager->useOriginals(getTrackPointers());
+    if (!summary.messages.isEmpty()) {
+        QMessageBox::information(parentWidget(),
+                tr("Use Original"),
+                tr("%n track(s) changed.", "", summary.changed) +
+                        QStringLiteral("\n\n") +
+                        summary.messages.join(QLatin1Char('\n')));
+    }
 }
 
 void WTrackMenu::slotShowStemConversions() {

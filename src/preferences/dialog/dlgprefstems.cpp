@@ -37,6 +37,7 @@ void DlgPrefStems::slotUpdate() {
             settings.outputMode() == mixxx::StemOutputMode::CustomDirectory;
     customDirectoryRadio->setChecked(custom);
     sourceDirectoryRadio->setChecked(!custom);
+    replaceInPlaceCheckBox->setChecked(settings.replaceInPlace());
     slotOutputModeChanged();
 }
 
@@ -50,6 +51,7 @@ void DlgPrefStems::slotApply() {
                     ? mixxx::StemOutputMode::CustomDirectory
                     : mixxx::StemOutputMode::SourceDirectory);
     settings.setOutputDirectory(outputDirectoryEdit->text());
+    settings.setReplaceInPlace(replaceInPlaceCheckBox->isChecked());
     settings.writeTo(m_pConfig);
 }
 
@@ -62,6 +64,7 @@ void DlgPrefStems::slotResetToDefaults() {
     muxerPathEdit->setText(mixxx::StemConversionSettings::defaultMuxerPath());
     outputDirectoryEdit->clear();
     sourceDirectoryRadio->setChecked(true);
+    replaceInPlaceCheckBox->setChecked(true);
     slotOutputModeChanged();
 }
 

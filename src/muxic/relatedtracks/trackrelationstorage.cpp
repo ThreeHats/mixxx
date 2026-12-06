@@ -1,8 +1,10 @@
 #include "muxic/relatedtracks/trackrelationstorage.h"
 
+#include <QSqlQuery>
 #include <algorithm>
 
 #include "library/dao/trackschema.h"
+#include "library/queryutil.h"
 #include "moc_trackrelationstorage.cpp"
 #include "muxic/relatedtracks/trackrelationschema.h"
 #include "util/db/fwdsqlquery.h"
@@ -415,6 +417,41 @@ int TrackRelationStorage::removeAllRelationsOfTracks(const QList<TrackId>& track
         emit relationsChanged();
     }
     return removed;
+}
+
+int TrackRelationStorage::moveRelationsOfTrack(TrackId fromTrackId, TrackId toTrackId) {
+    DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
+
+    if (!fromTrackId.isValid() || !toTrackId.isValid() || fromTrackId == toTrackId) {
+        return 0;
+    }
+    SqlTransaction transaction(m_database);
+    int moved = 0;
+    // One statement per end. The unique index of the pair refuses a row
+    // that the other track has already, and OR IGNORE leaves that row.
+    const QString statement = QStringLiteral(
+            "UPDATE OR IGNORE %1 SET %2=:toId WHERE %2=:fromId AND %3!=:toId");
+    const QString ends[2][2] = {
+            {TRACKRELATIONSTABLE_SOURCE_TRACK_ID, TRACKRELATIONSTABLE_TARGET_TRACK_ID},
+            {TRACKRELATIONSTABLE_TARGET_TRACK_ID, TRACKRELATIONSTABLE_SOURCE_TRACK_ID}};
+    for (const auto& end : ends) {
+        QSqlQuery query(m_database);
+        query.prepare(statement.arg(QStringLiteral(TRACK_RELATIONS_TABLE), end[0], end[1]));
+        query.bindValue(QStringLiteral(":toId"), toTrackId.toVariant());
+        query.bindValue(QStringLiteral(":fromId"), fromTrackId.toVariant());
+        if (!query.exec()) {
+            LOG_FAILED_QUERY(query);
+            return 0;
+        }
+        moved += query.numRowsAffected();
+    }
+    VERIFY_OR_DEBUG_ASSERT(transaction.commit()) {
+        return 0;
+    }
+    if (moved > 0) {
+        emit relationsChanged();
+    }
+    return moved;
 }
 
 bool TrackRelationStorage::onPurgingTracks(const QList<TrackId>& trackIds) {

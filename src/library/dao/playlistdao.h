@@ -88,6 +88,15 @@ class PlaylistDAO : public QObject, public virtual DAO {
     int getMaxPosition(const int playlistId) const;
     // Remove a track from all playlists
     void removeTracksFromPlaylists(const QList<TrackId>& trackIds, bool purged = false);
+    // Puts newTrackId in each row of oldTrackId, in every playlist and in
+    // the Auto DJ queue. The rows keep their position. The history
+    // playlists keep the old track. A playlist that holds the new track
+    // already loses the rows of the old track. pPlaylistIds gets the
+    // playlists that changed. Returns false if the database refused, and
+    // no row changes then.
+    bool replaceTrackInPlaylists(TrackId oldTrackId,
+            TrackId newTrackId,
+            QSet<int>* pPlaylistIds = nullptr);
     // removes all hidden and purged Tracks from the playlist
     void removeHiddenTracks(const int playlistId);
     // Remove a track from a playlist
