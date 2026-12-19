@@ -10,6 +10,7 @@
 #include "mixer/playerinfo.h"
 #include "mixer/playermanager.h"
 #include "moc_relatedtracksfeature.cpp"
+#include "muxic/relatedtracks/relatedtrackssettings.h"
 #include "muxic/relatedtracks/trackrelation.h"
 #include "muxic/relatedtracks/trackrelationstorage.h"
 #include "track/track.h"
@@ -205,6 +206,7 @@ TrackId RelatedTracksFeature::referenceTrackIdOf(const RelatedNode& node) const 
 
 void RelatedTracksFeature::selectNode(const RelatedNode& node) {
     m_refreshTimer.stop();
+    m_tableModel.setSettings(RelatedTracksSettings::readFrom(m_pConfig));
     switch (node.kind) {
     case RelatedNodeKind::Root:
         m_tableModel.selectAllRelated();
@@ -350,8 +352,10 @@ void RelatedTracksFeature::slotRelateActiveDecks(double value) {
     }
 
     TrackRelation relation(pSourceTrack->getId(), pTargetTrack->getId());
-    relation.setBidirectional(true);
-    relation.setType(kDefaultTrackRelationType);
+    const auto settings = RelatedTracksSettings::readFrom(m_pConfig);
+    relation.setBidirectional(settings.controlRelatesBothWays);
+    relation.setType(settings.defaultType);
+    relation.setRating(settings.defaultRating);
     storage().saveRelation(relation);
 }
 

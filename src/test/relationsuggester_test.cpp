@@ -127,3 +127,44 @@ TEST(RelationSuggesterTest, MatchesKeyIsSymmetric) {
         }
     }
 }
+
+TEST(RelationSuggesterTest, MetaPenaltyCountsTheEnergyAndTheDanceability) {
+    // Two steps of energy, and a fifth of the danceability range.
+    EXPECT_DOUBLE_EQ(3.0, RelationSuggester::metaPenalty(5, 7, 0.5, 0.7));
+    EXPECT_DOUBLE_EQ(0.0, RelationSuggester::metaPenalty(5, 5, 0.5, 0.5));
+}
+
+TEST(RelationSuggesterTest, MetaPenaltyOfMissingValues) {
+    // A track without the values pays the two fixed costs.
+    EXPECT_DOUBLE_EQ(3.0,
+            RelationSuggester::metaPenalty(5, std::nullopt, 0.5, std::nullopt));
+    // A reference track without the values gives no cost.
+    EXPECT_DOUBLE_EQ(0.0,
+            RelationSuggester::metaPenalty(std::nullopt, 7, std::nullopt, 0.7));
+    EXPECT_TRUE(RelationSuggester::metaPenaltySql(
+            std::nullopt, std::nullopt, QStringLiteral("e"), QStringLiteral("d"))
+                        .isEmpty());
+}
+
+TEST(RelationSuggesterTest, TheWeightsSetThePointsOfTheScore) {
+    RelationSuggester::Weights weights;
+    weights.ratedBoost = 2.0;
+    weights.cueBoost = 0.0;
+    weights.energyStepCost = 3.0;
+    weights.danceabilityCost = 10.0;
+    EXPECT_DOUBLE_EQ(2.0,
+            RelationSuggester::score(128.0, 128.0, true, true, weights));
+    // Two steps of energy, and a fifth of the danceability range.
+    EXPECT_DOUBLE_EQ(8.0,
+            RelationSuggester::metaPenalty(5, 7, 0.5, 0.7, weights));
+    // A track without the values pays for two steps and for a fifth.
+    EXPECT_DOUBLE_EQ(8.0,
+            RelationSuggester::metaPenalty(
+                    5, std::nullopt, 0.5, std::nullopt, weights));
+}
+
+TEST(RelationSuggesterTest, TheHalfAndTheDoubleTempoCanCountAsFar) {
+    EXPECT_DOUBLE_EQ(0.0, RelationSuggester::bpmDistance(128.0, 64.0, true));
+    EXPECT_DOUBLE_EQ(64.0, RelationSuggester::bpmDistance(128.0, 64.0, false));
+    EXPECT_DOUBLE_EQ(2.0, RelationSuggester::bpmDistance(128.0, 130.0, false));
+}

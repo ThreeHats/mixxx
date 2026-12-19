@@ -300,19 +300,55 @@ columns are read-only here. To change a relation, use the sidebar node or
 the track menu.
 
 The panel has one order: the deck, then the rating of the relation, then
-the artist. In "Suggestions" the order is the deck, then the score of the
-suggestion (see Suggestions below), then the artist. A click on the header of the panel sorts nothing, and the
+the artist. In "Suggestions" the order is the deck, then the relations of
+the deck, then the score of the suggestion (see Suggestions below), then
+the artist. A click on the header of the panel sorts nothing, and the
 panel takes no sort column from `[Library],sort_column`. The library
 table owns that control. The sidebar node keeps its sort by a click.
 
-A track that a deck holds has no row, in both modes. It plays already.
+A track that a different deck holds keeps its row, in both modes, as in
+each other view of the library. The track of a deck has no row in the
+suggestions of that deck.
 
 ### The two buttons of the panel
 
-"Related" shows the relations. "Suggestions" shows the tracks that fit the
-tempo and the key of each deck, with the rules of Suggestions below. The
-panel starts on the button that `[Library] related_panel_suggestions`
+"Related" shows the relations. "Suggestions" shows the tracks that can go
+after the track of each deck:
+
+- First the tracks that a relation leads to, best relation rating first.
+  These rows show their relation columns.
+- Then the tracks that fit the tempo and the key, with the rules of
+  Suggestions below. A track with a relation has one row, with the
+  relations.
+- A track of the current history playlist has no row. Mixxx makes a
+  history playlist at each start, thus this is each track that played in
+  this session. "Related" keeps these tracks, and the relations at the
+  top of "Suggestions" keep them too.
+
+The panel starts on the button that `[Library] related_panel_suggestions`
 holds, which is "Related" until you push "Suggestions" one time.
+
+### The deck buttons
+
+"Live" shows the rows of the live deck, in both modes. It is the button of
+a new profile. "All" shows the rows of each deck. "1", "2" and the others
+show the rows of that deck only. There is one button for each deck of the
+mixer. The names are short, thus the header does not make the library
+wider than the skin wants. The panel starts on the button that
+`[Library] related_panel_deck` holds.
+
+The live deck is the deck that started to play to the main output last. A
+deck plays to the main output while all of these are true:
+
+- `play` is 1 and `mute` is 0.
+- The gain of the volume fader, times the gain of the crossfader for the
+  side of the deck, is 0.1 or more.
+
+The headphone cue does not count, thus a deck that you listen to with the
+fader down does not become the live deck. When the live deck stops and an
+older deck still plays to the main output, the older deck is the live deck
+again. When no deck plays to the main output, the last live deck stays.
+Before the first live deck, the button shows the rows of each deck.
 
 ### One selection at a time
 
@@ -347,9 +383,19 @@ the panel goes off, the library table becomes active again.
 ### The panel and the decks
 
 The panel reads its table again when a deck takes or gives back a track,
-when the count of the decks changes, and when a relation changes. A read
+when the count of the decks changes, when a relation changes, when the
+live deck changes, and when the
+tempo or the key of a deck track changes. The analysis of a new track sets
+the tempo and the key after the load. A read
 waits 150 ms, thus a load of two decks takes one read. A panel that is off
 reads nothing and reads one time when it comes back.
+
+A request reads nothing when the decks hold the same tracks as at the last
+read, the two buttons are the same, and no relation and no tempo or key of
+a deck track changed. After a read
+of the same mode and the same deck button, the scroll bar goes back to its
+position and the current row goes back to its track, if the track still
+has a row. A new mode or a new deck button starts at the top.
 
 Only a write that Mixxx makes reports a change of the relations. A write
 that the muxic hub makes in the table shows in the panel at the next deck
@@ -367,6 +413,7 @@ deck change costs more than a read of the library table.
 | `[Skin] show_related_tracks_panel` | The state of the toggle, 0 or 1 |
 | `[Library] related_panel_height` | The height of the panel in pixels |
 | `[Library] related_panel_suggestions` | 1 while the panel shows the suggestions |
+| `[Library] related_panel_deck` | The deck button: -1 for "Live", 0 for "All", or the deck number |
 
 `[Library] related_panel_active` is a control, not a config key. It starts
 at 0 at each start of Mixxx.
@@ -407,10 +454,23 @@ better:
 | A tempo distance `d` of more than 10 BPM | `-(d + (d - 10)² / 2)` in total |
 | A track rating of 1 to 5 stars | +5 |
 | One or more hot cues or saved loops | +5 |
+| Each step of energy between the track and the reference track | -1 |
+| A track with no energy value | -2 |
+| The gap in danceability, for the full range from 0 to 1 | -5 |
+| A track with no danceability value | -1 |
 
 Each rating from 1 to 5 gives the same 5 points. A rating of 0 gives
 nothing. The main cue, the intro and the outro do not count as a cue,
 because the analysis sets them on each track.
+
+Energy and danceability come from `muxic_track_meta`, which the muxic hub
+fills (`library-columns.md`). The two parts apply in the panel only. A
+reference track with no energy gives no energy part, and the same is true
+for danceability. A reference track of energy 6 and a track of energy 8
+give -2. A danceability of 0.5 and of 0.7 give -1.
+
+In the panel a relation ranks above each suggestion. The rating of the
+relation gives the order of the relations.
 
 Examples for a reference of 128 BPM:
 
@@ -422,17 +482,24 @@ Examples for a reference of 128 BPM:
 | 140 BPM, with a hot cue | -14 + 5 = -9 |
 | 150 BPM | -94 |
 
-The constants are in `RelationSuggester`. The sidebar node "Suggestions"
-uses the same tempo filter, but it keeps its sort by a click on the header.
+The table shows the default values. The page "Related Tracks" of the
+preferences sets the tempo range, the key rule and the points, see
+[Preferences](#preferences). The sidebar node "Suggestions" uses the same
+tempo filter and the same key rule, but it keeps its sort by a click on
+the header.
 
 ## The track menu
 
 The track menu gets one submenu, "Related Tracks":
 
-- **Relate to Deck N: Artist - Title**. This writes a one-way relation from
-  each selected track to the track on that deck. The type is `mix` and the
-  rating is 0. To make the relation go both ways, use the entry a second
-  time from the other track.
+- **Relate to Deck N: Artist - Title**. This writes a both-ways relation
+  of the track on that deck and each selected track. The type is `mix` and
+  the rating is 0. The entry is off when the selection is the track of
+  that deck only: a track has no relation with itself.
+- **Relate One Way > From Deck N: Artist - Title**. This writes a one-way
+  relation from the track on that deck to each selected track, thus the
+  selected tracks show in the panel rows of that deck, and the deck track
+  does not show in theirs.
 - **Relate Both Ways** and **Relate One Way**. These set the direction of
   the relations of the selected rows. They show only in a node under
   "Related", and only the entry that fits the rows.
@@ -441,6 +508,11 @@ The track menu gets one submenu, "Related Tracks":
   relations it asks first.
 - **Show Related Tracks**. This opens the node "Related > Selected track"
   with the clicked track as the reference. It needs one selected track.
+
+The preferences can swap the two directions. Then the first entry is
+"Relate from Deck N", which writes a one-way relation, and the submenu is
+"Relate Both Ways > With Deck N". The preferences also set the type and
+the rating of a new relation.
 
 The submenu reads the decks and the relations when it opens, thus the track
 menu opens without a query.
@@ -465,6 +537,41 @@ The control is a trigger, thus a controller script sends it with
 to 0. A keyboard mapping binds it with a line `relate_active_decks <key>`
 under `[Library]` in the `.kbd.cfg` file.
 
+## Preferences
+
+Preferences > Related Tracks holds the settings. The config group is
+`[RelatedTracks]`. A change applies immediately: the panel reads its rows
+again.
+
+| Setting | Config key | Default | Range |
+|---|---|---|---|
+| "Relate to Deck" in the track menu | `MenuRelatesBothWays` | 1, both ways | 0 or 1 |
+| The control `relate_active_decks` | `ControlRelatesBothWays` | 1, both ways | 0 or 1 |
+| Type of a new relation | `DefaultType` | `mix` | Free text |
+| Rating of a new relation | `DefaultRating` | 0 | 0 to 5 |
+| View at the start of Mixxx | `StartView` | 0, last used | 1 is Related, 2 is Suggestions |
+| Deck button at the start of Mixxx | `StartDeck` | -2, last used | -1 is "Live", 0 is "All", or a deck number |
+| A deck is live from this fader level | `LiveGain` | 0.1 | 0.01 to 1 |
+| Tempo range | `BpmRange` | 25 | 1 to 100 BPM |
+| Match the half tempo and the double tempo | `HalfDoubleTempo` | 1 | 0 or 1 |
+| Key | `KeyFilter` | 0, compatible keys | 1 is the same key, 2 is off |
+| Hide the tracks that played in this session | `HidePlayed` | 1 | 0 or 1 |
+| Show the saved relations before the suggestions | `RelationsFirst` | 1 | 0 or 1 |
+| A track with a rating gets | `RatingWeight` | 5 | 0 to 100 points |
+| A track with a hot cue or a saved loop gets | `CueWeight` | 5 | 0 to 100 points |
+| Each step of energy costs | `EnergyWeight` | 1 | 0 to 100 points |
+| The full range of danceability costs | `DanceabilityWeight` | 5 | 0 to 100 points |
+
+- A value out of its range gives the default.
+- A one-way relation of the control leads from the first of the two decks
+  to the second.
+- A track with no energy value pays for two steps of energy. A track with
+  no danceability value pays for a fifth of the range.
+- With `RelationsFirst` at 0, a relation of the deck track gets the score
+  of a suggestion. It keeps its row when its tempo or its key does not
+  fit, and when the track played in this session.
+- `HidePlayed` applies to the panel only.
+
 ## Code
 
 | Path | Content |
@@ -482,10 +589,13 @@ under `[Library]` in the `.kbd.cfg` file.
 | `src/muxic/relatedtracks/relateddeckwatcher.{h,cpp}` | When the panel reads its table again |
 | `src/muxic/relatedtracks/panelplacement.{h,cpp}` | The place of the panel in the splitter |
 | `src/muxic/relatedtracks/relatedtrackspanel.{h,cpp}` | The panel under the library table |
+| `src/muxic/relatedtracks/relatedtrackssettings.{h,cpp}` | The settings and the signal of a change |
+| `src/preferences/dialog/dlgprefrelatedtracks.{h,cpp}`, `dlgprefrelatedtracksdlg.ui` | The page of the preferences |
 | `src/test/trackrelationstorage_test.cpp` | The DAO tests |
 | `src/test/relationsuggester_test.cpp` | The tempo and key rules and the score |
 | `src/test/relatedtracksmodel_test.cpp` | The SQL of the views and the edits |
 | `src/test/relateddeckwatcher_test.cpp` | The decks and the read policy of the panel |
+| `src/test/relatedtrackssettings_test.cpp`, `src/test/dlgprefrelatedtracks_test.cpp` | The settings and the page of the preferences |
 | `src/test/panelplacement_test.cpp` | The height of the panel and its toggle |
 
 The fork code is in the namespace `muxic`.

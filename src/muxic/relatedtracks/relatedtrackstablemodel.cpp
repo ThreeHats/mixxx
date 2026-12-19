@@ -5,11 +5,14 @@
 #include <utility>
 
 #include "library/dao/cuedao.h"
+#include "library/dao/playlistdao.h"
 #include "library/dao/trackschema.h"
 #include "library/starrating.h"
 #include "library/trackcollection.h"
 #include "library/trackcollectionmanager.h"
 #include "moc_relatedtrackstablemodel.cpp"
+#include "muxic/librarycolumns/trackmeta.h"
+#include "muxic/librarycolumns/trackmetadao.h"
 #include "muxic/relatedtracks/relationratingdelegate.h"
 #include "muxic/relatedtracks/relationsuggester.h"
 #include "muxic/relatedtracks/relationtypedelegate.h"
@@ -56,14 +59,14 @@ QString qualified(const QString& column) {
     return QStringLiteral(LIBRARY_TABLE ".") + column;
 }
 
-QString bpmDistanceClause(double referenceBpm) {
+QString bpmDistanceClause(double referenceBpm,
+        const RelationSuggester::Weights& weights) {
     const QString distance = RelationSuggester::bpmDistanceSql(
-            referenceBpm, qualified(LIBRARYTABLE_BPM));
+            referenceBpm, qualified(LIBRARYTABLE_BPM), weights.halfDoubleTempo);
     if (distance.isEmpty()) {
         return QString();
     }
-    return QStringLiteral("(%1<=%2)").arg(distance,
-            QString::number(RelationSuggester::kMaxBpmDistance, 'f', 4));
+    return QStringLiteral("(%1<=%2)").arg(distance, QString::number(weights.maxBpmDistance, 'f', 4));
 }
 
 /// True for a library row with a hot cue or a saved loop. SQLite reads the
@@ -76,9 +79,21 @@ QString formatHasCueCondition() {
                     QString::number(static_cast<int>(mixxx::CueType::Loop)));
 }
 
-QString compatibleKeyClause(mixxx::track::io::key::ChromaticKey referenceKey) {
-    const QList<mixxx::track::io::key::ChromaticKey> keys =
-            RelationSuggester::compatibleKeys(referenceKey);
+QString keyClause(mixxx::track::io::key::ChromaticKey referenceKey,
+        RelatedTracksSettings::KeyFilter keyFilter) {
+    QList<mixxx::track::io::key::ChromaticKey> keys;
+    switch (keyFilter) {
+    case RelatedTracksSettings::KeyFilter::Compatible:
+        keys = RelationSuggester::compatibleKeys(referenceKey);
+        break;
+    case RelatedTracksSettings::KeyFilter::Same:
+        if (referenceKey != mixxx::track::io::key::INVALID) {
+            keys.append(referenceKey);
+        }
+        break;
+    case RelatedTracksSettings::KeyFilter::Off:
+        break;
+    }
     if (keys.isEmpty()) {
         return QString();
     }
@@ -153,6 +168,44 @@ QString formatRelationJoin(TrackId referenceTrackId) {
                     qualified(LIBRARYTABLE_ID),
                     TRACKRELATIONSTABLE_BIDIRECTIONAL);
 }
+
+/// A value of the fork table of the library row, or NULL.
+QString formatTrackMetaValue(const QString& column) {
+    return QStringLiteral("(SELECT %1 FROM %2 WHERE %2.%3=%4)")
+            .arg(column, kTrackMetaTable, kTrackMetaTrackId, qualified(LIBRARYTABLE_ID));
+}
+
+/// True for a library row that the current history playlist does not hold.
+/// Mixxx makes a history playlist at each start, thus the newest one holds
+/// the tracks of this session.
+QString formatNotPlayedCondition() {
+    return QStringLiteral(
+            "%1 NOT IN (SELECT track_id FROM PlaylistTracks WHERE "
+            "playlist_id=(SELECT MAX(id) FROM Playlists WHERE hidden=%2))")
+            .arg(qualified(LIBRARYTABLE_ID),
+                    QString::number(static_cast<int>(PlaylistDAO::PLHT_SET_LOG)));
+}
+
+/// True for a library row that a relation leads to from the track.
+QString formatRelatedCondition(TrackId referenceTrackId) {
+    if (!referenceTrackId.isValid()) {
+        return QStringLiteral("0");
+    }
+    return QStringLiteral(
+            "%1 IN (SELECT %2 FROM %4 WHERE %3=%5 "
+            "UNION SELECT %3 FROM %4 WHERE %2=%5 AND %6<>0)")
+            .arg(qualified(LIBRARYTABLE_ID),
+                    TRACKRELATIONSTABLE_TARGET_TRACK_ID,
+                    TRACKRELATIONSTABLE_SOURCE_TRACK_ID,
+                    QStringLiteral(TRACK_RELATIONS_TABLE),
+                    referenceTrackId.toString(),
+                    TRACKRELATIONSTABLE_BIDIRECTIONAL);
+}
+
+// The score of a relation in the view of the suggestions. It is above each
+// score of a suggestion, thus the relations come first. The rating of the
+// relation gives their order.
+constexpr int kRelationScoreBase = 1000000;
 
 /// The deck number and the name that the ORDER BY of a deck view reads.
 QString formatDeckColumns(int deckNumber) {
@@ -328,8 +381,8 @@ QString RelatedTracksTableModel::formatSuggestionConditions(TrackId trackId) con
     if (trackId.isValid()) {
         const TrackPointer pTrack = m_pTrackCollectionManager->getTrackById(trackId);
         if (pTrack) {
-            bpmClause = bpmDistanceClause(pTrack->getBpm());
-            keyClause = compatibleKeyClause(pTrack->getKey());
+            bpmClause = bpmDistanceClause(pTrack->getBpm(), m_settings.weights);
+            keyClause = muxic::keyClause(pTrack->getKey(), m_settings.keyFilter);
         }
     }
 
@@ -372,59 +425,102 @@ void RelatedTracksTableModel::selectSuggestedFor(TrackId trackId) {
     setRelationTable(tableName, viewQuery);
 }
 
-QString RelatedTracksTableModel::formatDeckTrackExclusion() const {
-    // A track that a deck holds is not a track that goes with a deck. Both
-    // deck views leave every loaded track out.
-    QStringList trackIds;
-    for (const DeckTrack& deckTrack : m_deckTracks) {
-        if (deckTrack.trackId.isValid()) {
-            trackIds.append(deckTrack.trackId.toString());
-        }
-    }
-    if (trackIds.isEmpty()) {
-        return QStringLiteral("1");
-    }
-    return QStringLiteral("%1 NOT IN (%2)")
-            .arg(qualified(LIBRARYTABLE_ID), trackIds.join(QChar(',')));
-}
-
 QString RelatedTracksTableModel::formatRelatedToDeckBranch(
         const DeckTrack& deckTrack) const {
     return QStringLiteral(
             "SELECT %1,%2,%3 FROM " LIBRARY_TABLE
             ",%4 rel "
-            "WHERE %5=0 AND %6 AND (%7)")
+            "WHERE %5=0 AND (%6)")
             .arg(formatTrackColumns(),
                     formatDeckColumns(deckTrack.deckNumber),
                     formatJoinedRelationColumns(),
                     QStringLiteral(TRACK_RELATIONS_TABLE),
                     qualified(LIBRARYTABLE_MIXXXDELETED),
-                    formatDeckTrackExclusion(),
                     formatRelationJoin(deckTrack.trackId));
 }
 
-QString RelatedTracksTableModel::formatSuggestedForDeckBranch(
+QString RelatedTracksTableModel::formatSuggestionScore(
         const DeckTrack& deckTrack) const {
     double referenceBpm = 0.0;
+    TrackMeta referenceMeta;
     if (deckTrack.trackId.isValid()) {
         const TrackPointer pTrack = m_pTrackCollectionManager->getTrackById(deckTrack.trackId);
         if (pTrack) {
             referenceBpm = pTrack->getBpm();
         }
+        referenceMeta = m_pTrackCollectionManager->internalCollection()
+                                ->getMuxicTrackMetaDAO()
+                                .read(deckTrack.trackId);
     }
-    const QString scoreColumn =
-            RelationSuggester::scoreSql(referenceBpm,
-                    qualified(LIBRARYTABLE_BPM),
-                    qualified(LIBRARYTABLE_RATING),
-                    formatHasCueCondition()) +
-            QStringLiteral(" AS ") + kSuggestionScoreColumn;
-    return QStringLiteral("SELECT %1,%2,%3,%4 FROM " LIBRARY_TABLE " WHERE %5 AND %6")
+    QString score = RelationSuggester::scoreSql(referenceBpm,
+            qualified(LIBRARYTABLE_BPM),
+            qualified(LIBRARYTABLE_RATING),
+            formatHasCueCondition(),
+            m_settings.weights);
+    const QString metaPenalty = RelationSuggester::metaPenaltySql(
+            referenceMeta.energy,
+            referenceMeta.danceability,
+            formatTrackMetaValue(kColumnEnergy),
+            formatTrackMetaValue(kColumnDanceability),
+            m_settings.weights);
+    if (!metaPenalty.isEmpty()) {
+        score = QStringLiteral("(%1-%2)").arg(score, metaPenalty);
+    }
+    return score;
+}
+
+QString RelatedTracksTableModel::formatSuggestedForDeckBranch(
+        const DeckTrack& deckTrack) const {
+    // A related track has a row of its own in the view already. A track
+    // on a different deck keeps its row, as in each other library view.
+    return QStringLiteral(
+            "SELECT %1,%2,%3 AS %4,%5 FROM " LIBRARY_TABLE
+            " WHERE %6 AND %7 AND NOT (%8)")
             .arg(formatTrackColumns(),
                     formatDeckColumns(deckTrack.deckNumber),
-                    scoreColumn,
+                    formatSuggestionScore(deckTrack),
+                    kSuggestionScoreColumn,
                     formatEmptyRelationColumns(),
                     formatSuggestionConditions(deckTrack.trackId),
-                    formatDeckTrackExclusion());
+                    m_settings.hidePlayed
+                            ? formatNotPlayedCondition()
+                            : QStringLiteral("1"),
+                    formatRelatedCondition(deckTrack.trackId));
+}
+
+QString RelatedTracksTableModel::formatRelatedForSuggestionsBranch(
+        const DeckTrack& deckTrack) const {
+    // The user made the relation, thus it shows after the track played in
+    // this session too, and with a tempo or a key that does not fit.
+    const QString score = m_settings.relationsFirst
+            ? QStringLiteral("(%1+IFNULL(rel.%2,0))")
+                      .arg(QString::number(kRelationScoreBase),
+                              TRACKRELATIONSTABLE_RATING)
+            : formatSuggestionScore(deckTrack);
+    return QStringLiteral(
+            "SELECT %1,%2,%3 AS %4,%5 FROM " LIBRARY_TABLE
+            ",%6 rel WHERE %7=0 AND (%8)")
+            .arg(formatTrackColumns(),
+                    formatDeckColumns(deckTrack.deckNumber),
+                    score,
+                    kSuggestionScoreColumn,
+                    formatJoinedRelationColumns(),
+                    QStringLiteral(TRACK_RELATIONS_TABLE),
+                    qualified(LIBRARYTABLE_MIXXXDELETED),
+                    formatRelationJoin(deckTrack.trackId));
+}
+
+DeckTrackList RelatedTracksTableModel::shownDeckTracks() const {
+    if (m_shownDeck <= 0) {
+        return m_deckTracks;
+    }
+    DeckTrackList deckTracks;
+    for (const DeckTrack& deckTrack : m_deckTracks) {
+        if (deckTrack.deckNumber == m_shownDeck) {
+            deckTracks.append(deckTrack);
+        }
+    }
+    return deckTracks;
 }
 
 void RelatedTracksTableModel::selectRelatedToDecks(const DeckTrackList& deckTracks) {
@@ -434,7 +530,8 @@ void RelatedTracksTableModel::selectRelatedToDecks(const DeckTrackList& deckTrac
     m_deckTracks = deckTracks;
 
     QStringList branches;
-    for (const DeckTrack& deckTrack : std::as_const(m_deckTracks)) {
+    const DeckTrackList shown = shownDeckTracks();
+    for (const DeckTrack& deckTrack : shown) {
         branches.append(formatRelatedToDeckBranch(deckTrack));
     }
     if (branches.isEmpty()) {
@@ -457,7 +554,9 @@ void RelatedTracksTableModel::selectSuggestedForDecks(const DeckTrackList& deckT
     m_deckTracks = deckTracks;
 
     QStringList branches;
-    for (const DeckTrack& deckTrack : std::as_const(m_deckTracks)) {
+    const DeckTrackList shown = shownDeckTracks();
+    for (const DeckTrack& deckTrack : shown) {
+        branches.append(formatRelatedForSuggestionsBranch(deckTrack));
         branches.append(formatSuggestedForDeckBranch(deckTrack));
     }
     if (branches.isEmpty()) {

@@ -1,7 +1,9 @@
 #include <QSet>
 
+#include "library/dao/playlistdao.h"
 #include "library/trackcollection.h"
 #include "library/trackcollectionmanager.h"
+#include "muxic/librarycolumns/trackmetadao.h"
 #include "muxic/relatedtracks/relatedtrackstablemodel.h"
 #include "muxic/relatedtracks/trackrelation.h"
 #include "muxic/relatedtracks/trackrelationstorage.h"
@@ -350,47 +352,44 @@ TEST_F(RelatedDecksModelTest, aTrackOfTwoDecksHasTwoRows) {
     ASSERT_TRUE(shared.isValid());
     relate(deck1, shared, 0);
     relate(deck2, shared, 0);
-    // The track of deck 2 goes with the track of deck 1, but it plays
-    // already, thus it is no track to pick.
+    // The track of deck 2 goes with the track of deck 1. It keeps its
+    // row, and the best relation of deck 1 comes first.
     relate(deck1, deck2, 5);
 
     m_model.selectRelatedToDecks(
             muxic::DeckTrackList{muxic::DeckTrack{1, deck1}, muxic::DeckTrack{2, deck2}});
 
-    const QList<DeckRow> rows = deckRows();
-    ASSERT_EQ(2, rows.size());
-    EXPECT_EQ(shared, rows.at(0).trackId);
-    EXPECT_EQ(shared, rows.at(1).trackId);
-    EXPECT_EQ(1, rows.at(0).deckNumber);
-    EXPECT_EQ(2, rows.at(1).deckNumber);
-    for (const DeckRow& row : rows) {
-        EXPECT_NE(deck1, row.trackId);
-        EXPECT_NE(deck2, row.trackId);
-    }
+    EXPECT_EQ((QList<DeckRow>{DeckRow{1, deck2}, DeckRow{1, shared}, DeckRow{2, shared}}),
+            deckRows());
 }
 
-TEST_F(RelatedDecksModelTest, aSuggestionOfADeckIsNotATrackOnADeck) {
-    const TrackId deck1 = addTrack(QStringLiteral("-png.mp3"),
-            kReferenceBpm,
-            mixxx::track::io::key::INVALID);
-    const TrackId deck2 = addTrack(QStringLiteral("-jpg.mp3"),
-            kReferenceBpm,
-            mixxx::track::io::key::INVALID);
-    const TrackId free = addTrack(QStringLiteral("-vbr.mp3"),
-            kReferenceBpm,
-            mixxx::track::io::key::INVALID);
-    ASSERT_TRUE(free.isValid());
+TEST_F(RelatedDecksModelTest, aTrackOnADifferentDeckKeepsItsRow) {
+    using mixxx::track::io::key::INVALID;
+    const TrackId deck1 = addTrack(QStringLiteral("-png.mp3"), kReferenceBpm, INVALID);
+    const TrackId deck2 = addTrack(QStringLiteral("-jpg.mp3"), kReferenceBpm, INVALID);
+    const TrackId free = addTrack(QStringLiteral("-vbr.mp3"), kReferenceBpm, INVALID);
+    const TrackId related = addTrack(QStringLiteral(".flac"), kReferenceBpm + 60.0, INVALID);
+    ASSERT_TRUE(related.isValid());
+    relate(deck1, related, 3);
+    const muxic::DeckTrackList decks{muxic::DeckTrack{1, deck1},
+            muxic::DeckTrack{2, deck2},
+            muxic::DeckTrack{3, related}};
 
-    m_model.selectSuggestedForDecks(
-            muxic::DeckTrackList{muxic::DeckTrack{1, deck1}, muxic::DeckTrack{2, deck2}});
+    // The two decks hold the same tempo, thus each deck brings the track
+    // of the other one. No deck brings its own track.
+    m_model.selectSuggestedForDecks(decks);
+    QList<DeckRow> rows = deckRows();
+    EXPECT_EQ(5, rows.size());
+    EXPECT_TRUE(rows.contains(DeckRow{1, related}));
+    EXPECT_TRUE(rows.contains(DeckRow{1, deck2}));
+    EXPECT_TRUE(rows.contains(DeckRow{1, free}));
+    EXPECT_TRUE(rows.contains(DeckRow{2, deck1}));
+    EXPECT_TRUE(rows.contains(DeckRow{2, free}));
 
-    const QList<DeckRow> rows = deckRows();
-    ASSERT_EQ(2, rows.size());
-    for (const DeckRow& row : rows) {
-        // The two decks hold the same tempo, thus each deck would bring
-        // the track of the other one.
-        EXPECT_EQ(free, row.trackId);
-    }
+    // A related track that deck 3 holds keeps its row of deck 1.
+    m_model.selectRelatedToDecks(decks);
+    rows = deckRows();
+    EXPECT_TRUE(rows.contains(DeckRow{1, related}));
 }
 
 TEST_F(RelatedDecksModelTest, theExtraColumnsCarryNoCheckBoxAndNoIcon) {
@@ -639,4 +638,193 @@ TEST_F(RelatedDecksModelTest, aSuggestionFurtherThanTheMaximumDropsOut) {
     const QList<DeckRow> rows = deckRows();
     EXPECT_TRUE(rows.contains(DeckRow{1, inside}));
     EXPECT_FALSE(rows.contains(DeckRow{1, outside}));
+}
+
+TEST_F(RelatedDecksModelTest, theShownDeckLimitsTheRows) {
+    using mixxx::track::io::key::INVALID;
+    const TrackId deck1 = addTrack(QStringLiteral("-png.mp3"), kReferenceBpm, INVALID);
+    const TrackId deck2 = addTrack(QStringLiteral("-jpg.mp3"), kReferenceBpm, INVALID);
+    const TrackId other = addTrack(QStringLiteral("-vbr.mp3"), kReferenceBpm, INVALID);
+    ASSERT_TRUE(other.isValid());
+    const muxic::DeckTrackList decks{muxic::DeckTrack{1, deck1}, muxic::DeckTrack{2, deck2}};
+
+    m_model.setShownDeck(2);
+    m_model.selectSuggestedForDecks(decks);
+    const QList<DeckRow> deck2Rows = deckRows();
+    EXPECT_EQ(2, deck2Rows.size());
+    EXPECT_TRUE(deck2Rows.contains(DeckRow{2, deck1}));
+    EXPECT_TRUE(deck2Rows.contains(DeckRow{2, other}));
+
+    relate(deck1, other, 3);
+    m_model.selectRelatedToDecks(decks);
+    EXPECT_TRUE(deckRows().isEmpty());
+    m_model.setShownDeck(1);
+    m_model.selectRelatedToDecks(decks);
+    EXPECT_EQ((QList<DeckRow>{DeckRow{1, other}}), deckRows());
+
+    m_model.setShownDeck(0);
+    m_model.selectSuggestedForDecks(decks);
+    EXPECT_EQ(4, deckRows().size());
+}
+
+TEST_F(RelatedDecksModelTest, theRelationsOfADeckComeBeforeItsSuggestions) {
+    using mixxx::track::io::key::INVALID;
+    const TrackId deck1 = addTrack(QStringLiteral("-png.mp3"), kReferenceBpm, INVALID);
+    const TrackId exact = addTrack(QStringLiteral("-jpg.mp3"), kReferenceBpm, INVALID);
+    // Too far away for a suggestion. The relation brings it.
+    const TrackId relatedFar = addTrack(QStringLiteral("-vbr.mp3"), kReferenceBpm + 40.0, INVALID);
+    // A suggestion and a relation: one row, with the relations.
+    const TrackId relatedNear = addTrack(QStringLiteral(".flac"), kReferenceBpm + 1.0, INVALID);
+    ASSERT_TRUE(relatedNear.isValid());
+    relate(deck1, relatedFar, 2);
+    relate(deck1, relatedNear, 5);
+
+    m_model.selectSuggestedForDecks(muxic::DeckTrackList{muxic::DeckTrack{1, deck1}});
+
+    const QList<DeckRow> rows = deckRows();
+    ASSERT_EQ(3, rows.size());
+    EXPECT_EQ(relatedNear, rows.at(0).trackId);
+    EXPECT_EQ(relatedFar, rows.at(1).trackId);
+    EXPECT_EQ(exact, rows.at(2).trackId);
+}
+
+TEST_F(RelatedDecksModelTest, aTrackOfThisSessionIsNotASuggestion) {
+    using mixxx::track::io::key::INVALID;
+    const TrackId deck1 = addTrack(QStringLiteral("-png.mp3"), kReferenceBpm, INVALID);
+    const TrackId played = addTrack(QStringLiteral("-jpg.mp3"), kReferenceBpm, INVALID);
+    const TrackId playedBefore = addTrack(QStringLiteral("-vbr.mp3"), kReferenceBpm, INVALID);
+    const TrackId playedRelated = addTrack(QStringLiteral(".flac"), kReferenceBpm, INVALID);
+    const TrackId fresh = addTrack(QStringLiteral(".aiff"), kReferenceBpm, INVALID);
+    ASSERT_TRUE(fresh.isValid());
+    relate(deck1, playedRelated, 5);
+
+    PlaylistDAO& playlists = internalCollection()->getPlaylistDAO();
+    const int oldHistory = playlists.createPlaylist(
+            QStringLiteral("2026-01-01"), PlaylistDAO::PLHT_SET_LOG);
+    ASSERT_TRUE(playlists.appendTrackToPlaylist(playedBefore, oldHistory));
+    const int history = playlists.createPlaylist(
+            QStringLiteral("2026-01-02"), PlaylistDAO::PLHT_SET_LOG);
+    ASSERT_TRUE(playlists.appendTrackToPlaylist(played, history));
+    ASSERT_TRUE(playlists.appendTrackToPlaylist(playedRelated, history));
+    // A playlist of the user is not the history.
+    const int userPlaylist = playlists.createPlaylist(QStringLiteral("mine"));
+    ASSERT_TRUE(playlists.appendTrackToPlaylist(fresh, userPlaylist));
+
+    m_model.selectSuggestedForDecks(muxic::DeckTrackList{muxic::DeckTrack{1, deck1}});
+
+    // The relation stays: only the suggestions leave out a track of this
+    // session.
+    const QList<DeckRow> rows = deckRows();
+    ASSERT_EQ(3, rows.size());
+    EXPECT_EQ((DeckRow{1, playedRelated}), rows.at(0));
+    EXPECT_TRUE(rows.contains(DeckRow{1, playedBefore}));
+    EXPECT_TRUE(rows.contains(DeckRow{1, fresh}));
+    EXPECT_FALSE(rows.contains(DeckRow{1, played}));
+
+    // The view of the relations keeps a track of this session too.
+    m_model.selectRelatedToDecks(muxic::DeckTrackList{muxic::DeckTrack{1, deck1}});
+    EXPECT_EQ((QList<DeckRow>{DeckRow{1, playedRelated}}), deckRows());
+}
+
+TEST_F(RelatedDecksModelTest, theSettingsCanKeepATrackOfThisSession) {
+    using mixxx::track::io::key::INVALID;
+    const TrackId deck1 = addTrack(QStringLiteral("-png.mp3"), kReferenceBpm, INVALID);
+    const TrackId played = addTrack(QStringLiteral("-jpg.mp3"), kReferenceBpm, INVALID);
+    PlaylistDAO& playlists = internalCollection()->getPlaylistDAO();
+    const int history = playlists.createPlaylist(
+            QStringLiteral("2026-01-02"), PlaylistDAO::PLHT_SET_LOG);
+    ASSERT_TRUE(playlists.appendTrackToPlaylist(played, history));
+
+    muxic::RelatedTracksSettings settings;
+    settings.hidePlayed = false;
+    m_model.setSettings(settings);
+    m_model.selectSuggestedForDecks(muxic::DeckTrackList{muxic::DeckTrack{1, deck1}});
+
+    EXPECT_EQ((QList<DeckRow>{DeckRow{1, played}}), deckRows());
+}
+
+TEST_F(RelatedDecksModelTest, theSettingsCanRankARelationByItsScore) {
+    using mixxx::track::io::key::INVALID;
+    const TrackId deck1 = addTrack(QStringLiteral("-png.mp3"), kReferenceBpm, INVALID);
+    const TrackId exact = addTrack(QStringLiteral("-jpg.mp3"), kReferenceBpm, INVALID);
+    const TrackId relatedNear = addTrack(QStringLiteral(".flac"), kReferenceBpm + 3.0, INVALID);
+    // Too far away for a suggestion. The relation brings it, at the end.
+    const TrackId relatedFar = addTrack(QStringLiteral("-vbr.mp3"), kReferenceBpm + 40.0, INVALID);
+    ASSERT_TRUE(relatedFar.isValid());
+    relate(deck1, relatedNear, 5);
+    relate(deck1, relatedFar, 5);
+
+    muxic::RelatedTracksSettings settings;
+    settings.relationsFirst = false;
+    m_model.setSettings(settings);
+    m_model.selectSuggestedForDecks(muxic::DeckTrackList{muxic::DeckTrack{1, deck1}});
+
+    const QList<DeckRow> rows = deckRows();
+    ASSERT_EQ(3, rows.size());
+    EXPECT_EQ(exact, rows.at(0).trackId);
+    EXPECT_EQ(relatedNear, rows.at(1).trackId);
+    EXPECT_EQ(relatedFar, rows.at(2).trackId);
+}
+
+TEST_F(RelatedDecksModelTest, theSettingsSetTheTempoRangeAndTheKeyRule) {
+    using mixxx::track::io::key::A_MINOR;
+    using mixxx::track::io::key::C_MAJOR;
+    using mixxx::track::io::key::F_SHARP_MAJOR;
+    const TrackId deck1 = addTrack(QStringLiteral("-png.mp3"), kReferenceBpm, C_MAJOR);
+    const TrackId sameKey = addTrack(QStringLiteral("-jpg.mp3"), kReferenceBpm + 2.0, C_MAJOR);
+    const TrackId relativeKey = addTrack(QStringLiteral("-vbr.mp3"), kReferenceBpm, A_MINOR);
+    const TrackId farKey = addTrack(QStringLiteral(".flac"), kReferenceBpm, F_SHARP_MAJOR);
+    const TrackId halfTempo = addTrack(QStringLiteral(".aiff"), kReferenceBpm / 2.0, C_MAJOR);
+    ASSERT_TRUE(halfTempo.isValid());
+    const muxic::DeckTrackList decks{muxic::DeckTrack{1, deck1}};
+
+    muxic::RelatedTracksSettings settings;
+    settings.keyFilter = muxic::RelatedTracksSettings::KeyFilter::Same;
+    m_model.setSettings(settings);
+    m_model.selectSuggestedForDecks(decks);
+    EXPECT_EQ((QSet<TrackId>{sameKey, halfTempo}), rowTrackIds());
+
+    settings.keyFilter = muxic::RelatedTracksSettings::KeyFilter::Off;
+    settings.weights.halfDoubleTempo = false;
+    m_model.setSettings(settings);
+    m_model.selectSuggestedForDecks(decks);
+    EXPECT_EQ((QSet<TrackId>{sameKey, relativeKey, farKey}), rowTrackIds());
+
+    settings.weights.maxBpmDistance = 1.0;
+    m_model.setSettings(settings);
+    m_model.selectSuggestedForDecks(decks);
+    EXPECT_EQ((QSet<TrackId>{relativeKey, farKey}), rowTrackIds());
+}
+
+TEST_F(RelatedDecksModelTest, theEnergyAndTheDanceabilityRankASuggestion) {
+    using mixxx::track::io::key::INVALID;
+    const TrackId deck1 = addTrack(QStringLiteral("-png.mp3"), kReferenceBpm, INVALID);
+    // Cost 0: the same values.
+    const TrackId same = addTrack(QStringLiteral("-jpg.mp3"), kReferenceBpm, INVALID);
+    // Cost 4: four steps of energy.
+    const TrackId farEnergy = addTrack(QStringLiteral("-vbr.mp3"), kReferenceBpm, INVALID);
+    // Cost 3: no values.
+    const TrackId noValues = addTrack(QStringLiteral(".flac"), kReferenceBpm, INVALID);
+    // Cost 2: two fifths of the danceability range.
+    const TrackId farDance = addTrack(QStringLiteral(".aiff"), kReferenceBpm, INVALID);
+    ASSERT_TRUE(farDance.isValid());
+
+    muxic::TrackMetaDao& meta = internalCollection()->getMuxicTrackMetaDAO();
+    ASSERT_TRUE(meta.setEnergy(deck1, 6));
+    ASSERT_TRUE(meta.setDanceability(deck1, 0.5));
+    ASSERT_TRUE(meta.setEnergy(same, 6));
+    ASSERT_TRUE(meta.setDanceability(same, 0.5));
+    ASSERT_TRUE(meta.setEnergy(farEnergy, 2));
+    ASSERT_TRUE(meta.setDanceability(farEnergy, 0.5));
+    ASSERT_TRUE(meta.setEnergy(farDance, 6));
+    ASSERT_TRUE(meta.setDanceability(farDance, 0.9));
+
+    m_model.selectSuggestedForDecks(muxic::DeckTrackList{muxic::DeckTrack{1, deck1}});
+
+    const QList<DeckRow> rows = deckRows();
+    ASSERT_EQ(4, rows.size());
+    EXPECT_EQ(same, rows.at(0).trackId);
+    EXPECT_EQ(farDance, rows.at(1).trackId);
+    EXPECT_EQ(noValues, rows.at(2).trackId);
+    EXPECT_EQ(farEnergy, rows.at(3).trackId);
 }

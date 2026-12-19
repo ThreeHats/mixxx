@@ -196,7 +196,8 @@ void WTrackMenu::createMenus() {
     }
 
     if (featureIsEnabled(Feature::RelatedTracks)) {
-        m_pRelatedTracksMenu = make_parented<muxic::RelatedTracksMenu>(this, m_pLibrary);
+        m_pRelatedTracksMenu = make_parented<muxic::RelatedTracksMenu>(
+                this, m_pLibrary, m_pConfig);
     }
 
     if (featureIsEnabled(Feature::Metadata)) {

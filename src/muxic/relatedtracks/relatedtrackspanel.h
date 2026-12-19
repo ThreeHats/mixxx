@@ -12,6 +12,8 @@
 class ControlPushButton;
 class KeyboardEventFilter;
 class Library;
+class QButtonGroup;
+class QHBoxLayout;
 class QLabel;
 class QRadioButton;
 class QSplitter;
@@ -49,6 +51,9 @@ class RelatedTracksPanel : public QWidget {
   private slots:
     void slotUpdateNeeded();
     void slotModeChanged();
+    void slotShownDeckChanged(int buttonId);
+    void slotRelationsChanged();
+    void slotSettingsChanged();
     void slotActiveControlChanged(double value);
     void slotFocusChanged(QWidget* pOld, QWidget* pNew);
     void slotShownChanged(bool shown);
@@ -57,6 +62,12 @@ class RelatedTracksPanel : public QWidget {
     /// Gives the splitter of the skin to the panel, which keeps its place.
     void setSplitter(QSplitter* pSplitter);
     void updateStatusLabel(const DeckTrackList& deckTracks);
+    /// Makes one button for each deck of the mixer.
+    void updateDeckButtons();
+    /// The deck that the table shows, or zero for each deck.
+    int shownDeck() const;
+    /// Puts the scroll position and the current row back after a read.
+    void restoreView(int scrollValue, int deckNumber, TrackId trackId);
     /// Makes the panel table or the library table the one table with a
     /// selection, and gives the track controls to it.
     void setActive(bool active);
@@ -76,10 +87,22 @@ class RelatedTracksPanel : public QWidget {
     parented_ptr<QLabel> m_pStatusLabel;
     parented_ptr<QRadioButton> m_pRelatedButton;
     parented_ptr<QRadioButton> m_pSuggestionsButton;
+    /// The buttons that pick the deck of the table. The id of a button is
+    /// its deck number, and zero is the button for each deck. The button
+    /// for the live deck has an id above the deck numbers.
+    parented_ptr<QButtonGroup> m_pDeckButtons;
+    QHBoxLayout* m_pDeckButtonLayout;
     parented_ptr<RelatedDeckWatcher> m_pDeckWatcher;
     parented_ptr<PanelPlacement> m_pPlacement;
     /// True while the table view holds the model of the panel.
     bool m_modelIsLoaded;
+    /// The decks, the mode and the deck button of the last read. A request
+    /// with the same values reads nothing, thus the table keeps its place.
+    DeckTrackList m_readDeckTracks;
+    bool m_readSuggestions;
+    int m_readShownDeck;
+    /// True when the relation table changed after the last read.
+    bool m_relationsChanged;
     /// True while the panel is on screen.
     bool m_shown;
     /// True while the panel table has the track controls.

@@ -1,10 +1,13 @@
 #include "muxic/relatedtracks/relatedtrackspanel.h"
 
 #include <QApplication>
+#include <QButtonGroup>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QRadioButton>
+#include <QScrollBar>
 #include <QSplitter>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -16,8 +19,10 @@
 #include "moc_relatedtrackspanel.cpp"
 #include "muxic/relatedtracks/panelplacement.h"
 #include "muxic/relatedtracks/relateddeckwatcher.h"
+#include "muxic/relatedtracks/relatedtrackssettings.h"
 #include "muxic/relatedtracks/trackrelationstorage.h"
 #include "util/assert.h"
+#include "util/defs.h"
 #include "widget/wlibrary.h"
 #include "widget/wtracktableview.h"
 
@@ -33,6 +38,16 @@ const ConfigKey kPanelHeightConfigKey(
 
 const ConfigKey kSuggestionsConfigKey(
         QStringLiteral("[Library]"), QStringLiteral("related_panel_suggestions"));
+
+// The deck that the table shows, zero for each deck, or -1 for the live
+// deck.
+const ConfigKey kShownDeckConfigKey(
+        QStringLiteral("[Library]"), QStringLiteral("related_panel_deck"));
+constexpr int kLiveDeckConfigValue = -1;
+
+// The id of the button "Live Deck". The ids of the other buttons are zero
+// and the deck numbers.
+constexpr int kLiveDeckButtonId = kMaxNumberOfDecks + 1;
 
 const ConfigKey kActiveConfigKey(
         QStringLiteral("[Library]"), QStringLiteral("related_panel_active"));
@@ -57,7 +72,11 @@ RelatedTracksPanel::RelatedTracksPanel(QWidget* pParent,
         : QWidget(pParent),
           m_pConfig(pConfig),
           m_pLibrary(pLibrary),
+          m_pDeckButtonLayout(nullptr),
           m_modelIsLoaded(false),
+          m_readSuggestions(false),
+          m_readShownDeck(0),
+          m_relationsChanged(true),
           m_shown(false),
           m_active(false),
           m_activatePending(false) {
@@ -75,6 +94,16 @@ RelatedTracksPanel::RelatedTracksPanel(QWidget* pParent,
     m_pStatusLabel = make_parented<QLabel>(QString(), pHeader);
     m_pRelatedButton = make_parented<QRadioButton>(tr("Related"), pHeader);
     m_pSuggestionsButton = make_parented<QRadioButton>(tr("Suggestions"), pHeader);
+    // The settings can give the view and the deck button of each start.
+    // If not, the panel starts with the values of the last session.
+    const auto settings = RelatedTracksSettings::readFrom(m_pConfig);
+    if (settings.startView != RelatedTracksSettings::StartView::LastUsed) {
+        m_pConfig->setValue(kSuggestionsConfigKey,
+                settings.startView == RelatedTracksSettings::StartView::Suggestions);
+    }
+    if (settings.startDeck != RelatedTracksSettings::kStartDeckLastUsed) {
+        m_pConfig->setValue(kShownDeckConfigKey, settings.startDeck);
+    }
     m_pSuggestionsButton->setChecked(
             m_pConfig->getValue(kSuggestionsConfigKey, false));
     m_pRelatedButton->setChecked(!m_pSuggestionsButton->isChecked());
@@ -83,8 +112,29 @@ RelatedTracksPanel::RelatedTracksPanel(QWidget* pParent,
             this,
             &RelatedTracksPanel::slotModeChanged);
 
-    pHeaderLayout->addWidget(m_pStatusLabel);
-    pHeaderLayout->addStretch(1);
+    // The mode buttons and the deck buttons are two groups. Without a
+    // group each radio button of the header would switch the others off.
+    auto* pModeButtons = new QButtonGroup(this);
+    pModeButtons->addButton(m_pRelatedButton);
+    pModeButtons->addButton(m_pSuggestionsButton);
+    m_pDeckButtons = make_parented<QButtonGroup>(this);
+    auto* pDeckButtonHolder = new QWidget(pHeader);
+    m_pDeckButtonLayout = new QHBoxLayout(pDeckButtonHolder);
+    m_pDeckButtonLayout->setContentsMargins(0, 0, 0, 0);
+    connect(m_pDeckButtons,
+            &QButtonGroup::idClicked,
+            this,
+            &RelatedTracksPanel::slotShownDeckChanged);
+
+    // The header must not make the library wider than the skin wants.
+    // The label gives its room away first, and the deck buttons have
+    // short names.
+    m_pStatusLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_pStatusLabel->setMinimumWidth(0);
+    pHeaderLayout->addWidget(m_pStatusLabel, 1);
+    pHeaderLayout->addWidget(new QLabel(tr("Deck:"), pHeader));
+    pHeaderLayout->addWidget(pDeckButtonHolder);
+    pHeaderLayout->addSpacing(12);
     pHeaderLayout->addWidget(m_pRelatedButton);
     pHeaderLayout->addWidget(m_pSuggestionsButton);
     pPanelLayout->addWidget(pHeader);
@@ -135,7 +185,19 @@ RelatedTracksPanel::RelatedTracksPanel(QWidget* pParent,
             pTrackCollectionManager->internalCollection() != nullptr) {
         pStorage = &pTrackCollectionManager->internalCollection()->trackRelations();
     }
+    if (pStorage != nullptr) {
+        connect(pStorage,
+                &TrackRelationStorage::relationsChanged,
+                this,
+                &RelatedTracksPanel::slotRelationsChanged);
+    }
     m_pDeckWatcher = make_parented<RelatedDeckWatcher>(this, pStorage);
+    m_pDeckWatcher->setLiveGain(settings.liveGain);
+    connect(RelatedTracksSettingsNotifier::instance(),
+            &RelatedTracksSettingsNotifier::settingsChanged,
+            this,
+            &RelatedTracksPanel::slotSettingsChanged);
+    updateDeckButtons();
     connect(m_pDeckWatcher,
             &RelatedDeckWatcher::updateNeeded,
             this,
@@ -294,9 +356,144 @@ void RelatedTracksPanel::slotModeChanged() {
     m_pDeckWatcher->requestUpdate();
 }
 
+void RelatedTracksPanel::slotShownDeckChanged(int deckNumber) {
+    m_pConfig->setValue(kShownDeckConfigKey,
+            deckNumber == kLiveDeckButtonId ? kLiveDeckConfigValue : deckNumber);
+    m_pDeckWatcher->requestUpdate();
+}
+
+void RelatedTracksPanel::slotRelationsChanged() {
+    m_relationsChanged = true;
+}
+
+void RelatedTracksPanel::slotSettingsChanged() {
+    m_pDeckWatcher->setLiveGain(
+            RelatedTracksSettings::readFrom(m_pConfig).liveGain);
+    // The table must read its rows again with the new settings.
+    m_relationsChanged = true;
+    m_pDeckWatcher->requestUpdate();
+}
+
+int RelatedTracksPanel::shownDeck() const {
+    const int buttonId = m_pDeckButtons->checkedId();
+    if (buttonId == kLiveDeckButtonId) {
+        // Before a deck is live, the table shows each deck.
+        return m_pDeckWatcher->liveDeck();
+    }
+    return std::max(0, buttonId);
+}
+
+void RelatedTracksPanel::updateDeckButtons() {
+    const int numDecks = m_pDeckWatcher->numDecks();
+    // The buttons are "Live Deck", "All Decks", then one per deck.
+    const auto addButton = [this](int buttonId,
+                                   const QString& text,
+                                   const QString& toolTip) {
+        if (m_pDeckButtons->button(buttonId) != nullptr) {
+            return;
+        }
+        auto* pButton = new QRadioButton(text, m_pDeckButtonLayout->parentWidget());
+        pButton->setToolTip(toolTip);
+        m_pDeckButtons->addButton(pButton, buttonId);
+        m_pDeckButtonLayout->addWidget(pButton);
+    };
+    addButton(kLiveDeckButtonId,
+            tr("Live"),
+            tr("The deck that started to play to the main output last"));
+    addButton(0, tr("All"), tr("Each deck"));
+    for (int deckNumber = 1; deckNumber <= numDecks; ++deckNumber) {
+        addButton(deckNumber,
+                QString::number(deckNumber),
+                tr("Deck %1").arg(deckNumber));
+    }
+    const auto buttons = m_pDeckButtons->buttons();
+    for (QAbstractButton* pButton : buttons) {
+        const int buttonId = m_pDeckButtons->id(pButton);
+        pButton->setVisible(buttonId == kLiveDeckButtonId || buttonId <= numDecks);
+    }
+    // The settings hold the button. A deck that the mixer does not have
+    // gives the live deck, and the settings keep their value.
+    int buttonId = m_pConfig->getValue(kShownDeckConfigKey, kLiveDeckConfigValue);
+    if (buttonId < 0 || buttonId > numDecks) {
+        buttonId = kLiveDeckButtonId;
+    }
+    if (m_pDeckButtons->checkedId() != buttonId) {
+        m_pDeckButtons->button(buttonId)->setChecked(true);
+    }
+}
+
+void RelatedTracksPanel::restoreView(int scrollValue, int deckNumber, TrackId trackId) {
+    // The view sets the range of its scroll bar when it lays out its rows,
+    // thus the value goes in again after the events of the read.
+    m_pTrackTable->verticalScrollBar()->setValue(scrollValue);
+    QTimer::singleShot(0, m_pTrackTable, [this, scrollValue]() {
+        m_pTrackTable->verticalScrollBar()->setValue(scrollValue);
+    });
+    if (!trackId.isValid()) {
+        return;
+    }
+    const int deckColumn = m_pModel->fieldIndex(QStringLiteral("deck_number"));
+    const QVector<int> rows = m_pModel->getTrackRows(trackId);
+    for (const int row : rows) {
+        if (deckColumn >= 0 &&
+                m_pModel->data(m_pModel->index(row, deckColumn)).toInt() != deckNumber) {
+            continue;
+        }
+        // The current row moves, and the scroll bar stays.
+        const bool hadSelection = m_pTrackTable->selectionModel()->hasSelection();
+        m_pTrackTable->selectionModel()->setCurrentIndex(
+                m_pModel->index(row, std::max(0, m_pTrackTable->currentIndex().column())),
+                m_active || hadSelection
+                        ? QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows
+                        : QItemSelectionModel::NoUpdate);
+        m_pTrackTable->verticalScrollBar()->setValue(scrollValue);
+        return;
+    }
+}
+
 void RelatedTracksPanel::slotUpdateNeeded() {
+    updateDeckButtons();
     const DeckTrackList deckTracks = m_pDeckWatcher->deckTracks();
-    if (m_pSuggestionsButton->isChecked()) {
+    const bool suggestions = m_pSuggestionsButton->isChecked();
+    const int deckNumber = shownDeck();
+    const bool trackValuesChanged = m_pDeckWatcher->takeTrackValuesChanged();
+    if (m_modelIsLoaded && !m_relationsChanged && !trackValuesChanged &&
+            deckTracks == m_readDeckTracks &&
+            suggestions == m_readSuggestions &&
+            deckNumber == m_readShownDeck) {
+        // Nothing that the table reads changed.
+        return;
+    }
+    // The table keeps its place when it shows the same list again. A new
+    // mode or a new deck button starts at the top.
+    const bool sameList = m_modelIsLoaded &&
+            suggestions == m_readSuggestions &&
+            deckNumber == m_readShownDeck;
+    int scrollValue = 0;
+    int currentDeck = 0;
+    TrackId currentTrackId;
+    if (sameList) {
+        scrollValue = m_pTrackTable->verticalScrollBar()->value();
+        const QModelIndex current = m_pTrackTable->currentIndex();
+        if (current.isValid()) {
+            currentTrackId = m_pModel->getTrackId(current);
+            const int deckColumn = m_pModel->fieldIndex(QStringLiteral("deck_number"));
+            if (deckColumn >= 0) {
+                currentDeck = m_pModel->data(
+                                              m_pModel->index(current.row(), deckColumn))
+                                      .toInt();
+            }
+        }
+    }
+
+    m_readDeckTracks = deckTracks;
+    m_readSuggestions = suggestions;
+    m_readShownDeck = deckNumber;
+    m_relationsChanged = false;
+
+    m_pModel->setShownDeck(deckNumber);
+    m_pModel->setSettings(RelatedTracksSettings::readFrom(m_pConfig));
+    if (suggestions) {
         m_pModel->selectSuggestedForDecks(deckTracks);
     } else {
         m_pModel->selectRelatedToDecks(deckTracks);
@@ -307,6 +504,9 @@ void RelatedTracksPanel::slotUpdateNeeded() {
         m_pTrackTable->loadTrackModel(m_pModel);
         m_modelIsLoaded = true;
     }
+    if (sameList) {
+        restoreView(scrollValue, currentDeck, currentTrackId);
+    }
     updateStatusLabel(deckTracks);
 }
 
@@ -315,10 +515,17 @@ void RelatedTracksPanel::updateStatusLabel(const DeckTrackList& deckTracks) {
         m_pStatusLabel->setText(tr("No track on a deck"));
         return;
     }
+    const int deckNumber = shownDeck();
     QStringList deckNumbers;
     deckNumbers.reserve(deckTracks.size());
     for (const DeckTrack& deckTrack : deckTracks) {
-        deckNumbers.append(QString::number(deckTrack.deckNumber));
+        if (deckNumber == 0 || deckTrack.deckNumber == deckNumber) {
+            deckNumbers.append(QString::number(deckTrack.deckNumber));
+        }
+    }
+    if (deckNumbers.isEmpty()) {
+        m_pStatusLabel->setText(tr("No track on deck %1").arg(deckNumber));
+        return;
     }
     const QString decks = deckNumbers.join(QStringLiteral(", "));
     if (m_pSuggestionsButton->isChecked()) {

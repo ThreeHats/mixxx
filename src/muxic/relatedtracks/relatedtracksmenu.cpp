@@ -1,6 +1,7 @@
 #include "muxic/relatedtracks/relatedtracksmenu.h"
 
 #include <QMessageBox>
+#include <algorithm>
 
 #include "library/library.h"
 #include "library/trackcollection.h"
@@ -9,6 +10,7 @@
 #include "mixer/playerinfo.h"
 #include "mixer/playermanager.h"
 #include "moc_relatedtracksmenu.cpp"
+#include "muxic/relatedtracks/relatedtrackssettings.h"
 #include "muxic/relatedtracks/relatedtrackstablemodel.h"
 #include "muxic/relatedtracks/trackrelation.h"
 #include "muxic/relatedtracks/trackrelationstorage.h"
@@ -24,9 +26,12 @@ constexpr uint kConfirmRemoveCount = 5;
 
 } // anonymous namespace
 
-RelatedTracksMenu::RelatedTracksMenu(QWidget* pParent, Library* pLibrary)
+RelatedTracksMenu::RelatedTracksMenu(QWidget* pParent,
+        Library* pLibrary,
+        UserSettingsPointer pConfig)
         : QMenu(tr("Related Tracks"), pParent),
           m_pLibrary(pLibrary),
+          m_pConfig(std::move(pConfig)),
           m_pTrackModel(nullptr),
           m_isLoaded(false) {
     m_pRelateBothWaysAct = make_parented<QAction>(tr("Relate Both Ways"), this);
@@ -74,7 +79,32 @@ void RelatedTracksMenu::slotPopulate() {
     if (m_isLoaded) {
         return;
     }
-    clear();
+    // QMenu::clear() deletes each action that has the menu as its parent.
+    // Four actions live as long as the menu, thus the menu takes its
+    // actions out one at a time and deletes the others only.
+    const QList<QAction*> oldActions = actions();
+    for (QAction* pAction : oldActions) {
+        removeAction(pAction);
+        if (pAction == m_pRelateBothWaysAct || pAction == m_pRelateOneWayAct ||
+                pAction == m_pRemoveRelationsAct || pAction == m_pShowRelatedTracksAct) {
+            continue;
+        }
+        if (pAction->menu() != nullptr) {
+            // A submenu owns its action.
+            pAction->menu()->deleteLater();
+        } else {
+            pAction->deleteLater();
+        }
+    }
+    // The settings give the direction of the entries of the decks. The
+    // submenu holds the entries of the other direction.
+    const bool bothWays =
+            RelatedTracksSettings::readFrom(m_pConfig).menuRelatesBothWays;
+    const QString bothWaysLabel = tr("Relate to Deck %1: %2");
+    const QString oneWayLabel = tr("Relate from Deck %1: %2");
+    const QString otherBothWaysLabel = tr("With Deck %1: %2");
+    const QString otherOneWayLabel = tr("From Deck %1: %2");
+    QList<QAction*> otherWayActions;
 
     PollingControlProxy numDecks(QStringLiteral("[App]"), QStringLiteral("num_decks"));
     const int deckCount = static_cast<int>(numDecks.get());
@@ -88,20 +118,44 @@ void RelatedTracksMenu::slotPopulate() {
         if (!deckTrackId.isValid()) {
             continue;
         }
+        // A track has no relation with itself.
+        const bool hasOtherTrack = std::any_of(m_trackIds.cbegin(),
+                m_trackIds.cend(),
+                [deckTrackId](const TrackId& trackId) {
+                    return trackId != deckTrackId;
+                });
         const QString label =
-                tr("Relate to Deck %1: %2")
+                (bothWays ? bothWaysLabel : oneWayLabel)
                         .arg(QString::number(deck), pDeckTrack->getInfo());
         auto pAction = make_parented<QAction>(
                 mixxx::escapeTextPropertyWithoutShortcuts(label), this);
+        pAction->setEnabled(hasOtherTrack);
         addAction(pAction);
-        connect(pAction, &QAction::triggered, this, [this, deckTrackId] {
-            relateSelectionToTrack(deckTrackId);
+        connect(pAction, &QAction::triggered, this, [this, deckTrackId, bothWays] {
+            relateSelectionToTrack(deckTrackId, bothWays);
         });
+        const QString otherLabel =
+                (bothWays ? otherOneWayLabel : otherBothWaysLabel)
+                        .arg(QString::number(deck), pDeckTrack->getInfo());
+        auto pOtherAction = make_parented<QAction>(
+                mixxx::escapeTextPropertyWithoutShortcuts(otherLabel), this);
+        pOtherAction->setEnabled(hasOtherTrack);
+        connect(pOtherAction, &QAction::triggered, this, [this, deckTrackId, bothWays] {
+            relateSelectionToTrack(deckTrackId, !bothWays);
+        });
+        otherWayActions.append(pOtherAction);
     }
-    if (actions().isEmpty()) {
+    if (otherWayActions.isEmpty()) {
         auto pAction = make_parented<QAction>(tr("No track on a deck"), this);
         pAction->setEnabled(false);
         addAction(pAction);
+    } else {
+        QMenu* pOtherWayMenu = addMenu(
+                bothWays ? tr("Relate One Way") : tr("Relate Both Ways"));
+        for (QAction* pOtherAction : std::as_const(otherWayActions)) {
+            pOtherAction->setParent(pOtherWayMenu);
+            pOtherWayMenu->addAction(pOtherAction);
+        }
     }
 
     // A direction has a meaning only in a view with one relation per row.
@@ -146,15 +200,20 @@ void RelatedTracksMenu::slotPopulate() {
     m_isLoaded = true;
 }
 
-void RelatedTracksMenu::relateSelectionToTrack(TrackId targetTrackId) {
+void RelatedTracksMenu::relateSelectionToTrack(TrackId deckTrackId, bool bidirectional) {
+    const auto settings = RelatedTracksSettings::readFrom(m_pConfig);
     QList<TrackRelation> relations;
     relations.reserve(m_trackIds.size());
     for (const auto& trackId : std::as_const(m_trackIds)) {
-        if (trackId == targetTrackId) {
+        if (trackId == deckTrackId) {
             continue;
         }
-        TrackRelation relation(trackId, targetTrackId);
-        relation.setType(kDefaultTrackRelationType);
+        // The relation leads away from the track of the deck, thus the
+        // selected track shows in the rows of that deck.
+        TrackRelation relation(deckTrackId, trackId);
+        relation.setBidirectional(bidirectional);
+        relation.setType(settings.defaultType);
+        relation.setRating(settings.defaultRating);
         relations.append(relation);
     }
     m_pLibrary->trackCollectionManager()

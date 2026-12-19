@@ -29,11 +29,27 @@ class RelatedDeckWatcherTest : public LibraryTest {
         m_pNumDecks = std::make_unique<ControlObject>(
                 ConfigKey(QStringLiteral("[App]"), QStringLiteral("num_decks")));
         m_pNumDecks->set(2.0);
+        m_pCrossfader = std::make_unique<ControlObject>(
+                ConfigKey(QStringLiteral("[Master]"), QStringLiteral("crossfader")));
+        for (int deck = 1; deck <= 2; ++deck) {
+            for (const QString& item : {QStringLiteral("play"),
+                         QStringLiteral("volume"),
+                         QStringLiteral("orientation"),
+                         QStringLiteral("mute")}) {
+                m_mixControls.push_back(std::make_unique<ControlObject>(
+                        ConfigKey(PlayerManager::groupForDeck(deck - 1), item)));
+            }
+            setMix(deck, QStringLiteral("volume"), 1.0);
+            // The orientation of a new deck is the center.
+            setMix(deck, QStringLiteral("orientation"), 1.0);
+        }
         PlayerInfo::create();
     }
 
     void TearDown() override {
         PlayerInfo::destroy();
+        m_mixControls.clear();
+        m_pCrossfader.reset();
         m_pNumDecks.reset();
     }
 
@@ -60,7 +76,14 @@ class RelatedDeckWatcherTest : public LibraryTest {
         return pSpy->count();
     }
 
+    void setMix(int deckNumber, const QString& item, double value) {
+        ControlObject::set(
+                ConfigKey(PlayerManager::groupForDeck(deckNumber - 1), item), value);
+    }
+
     std::unique_ptr<ControlObject> m_pNumDecks;
+    std::unique_ptr<ControlObject> m_pCrossfader;
+    std::vector<std::unique_ptr<ControlObject>> m_mixControls;
 };
 
 TEST_F(RelatedDeckWatcherTest, onlyADeckWithATrackCounts) {
@@ -130,6 +153,83 @@ TEST_F(RelatedDeckWatcherTest, aDeckLoadAndARelationAskForOneRead) {
     ASSERT_TRUE(storage().saveRelation(
             muxic::TrackRelation(pTrack1->getId(), pTrack2->getId())));
     EXPECT_EQ(1, waitForUpdate(&spy));
+}
+
+TEST_F(RelatedDeckWatcherTest, theLiveDeckIsTheNewestDeckThatPlaysToTheMainOutput) {
+    RelatedDeckWatcher watcher(nullptr, &storage(), kSettleDelayMillis);
+    EXPECT_EQ(0, watcher.liveDeck());
+
+    setMix(1, QStringLiteral("play"), 1.0);
+    EXPECT_EQ(1, watcher.liveDeck());
+
+    setMix(2, QStringLiteral("play"), 1.0);
+    EXPECT_EQ(2, watcher.liveDeck());
+
+    // Deck 1 plays on, thus it is the live deck again.
+    setMix(2, QStringLiteral("play"), 0.0);
+    EXPECT_EQ(1, watcher.liveDeck());
+
+    // With no live deck, the last live deck stays.
+    setMix(1, QStringLiteral("play"), 0.0);
+    EXPECT_EQ(1, watcher.liveDeck());
+}
+
+TEST_F(RelatedDeckWatcherTest, aDeckThatTheFadersShutIsNotLive) {
+    RelatedDeckWatcher watcher(nullptr, &storage(), kSettleDelayMillis);
+    setMix(1, QStringLiteral("play"), 1.0);
+    ASSERT_EQ(1, watcher.liveDeck());
+
+    // Deck 2 plays in the headphones only.
+    setMix(2, QStringLiteral("volume"), 0.0);
+    setMix(2, QStringLiteral("play"), 1.0);
+    EXPECT_EQ(1, watcher.liveDeck());
+    setMix(2, QStringLiteral("volume"), 1.0);
+    EXPECT_EQ(2, watcher.liveDeck());
+
+    // The crossfader shuts a deck that is on its other side.
+    setMix(2, QStringLiteral("play"), 0.0);
+    setMix(2, QStringLiteral("orientation"), 2.0);
+    m_pCrossfader->set(-1.0);
+    setMix(2, QStringLiteral("play"), 1.0);
+    EXPECT_EQ(1, watcher.liveDeck());
+    m_pCrossfader->set(0.0);
+    EXPECT_EQ(2, watcher.liveDeck());
+
+    setMix(2, QStringLiteral("mute"), 1.0);
+    EXPECT_EQ(1, watcher.liveDeck());
+}
+
+TEST_F(RelatedDeckWatcherTest, aNewLiveDeckAsksForARead) {
+    RelatedDeckWatcher watcher(nullptr, &storage(), kSettleDelayMillis);
+    QSignalSpy spy(&watcher, &RelatedDeckWatcher::updateNeeded);
+    ASSERT_TRUE(spy.isValid());
+    watcher.setActive(true);
+    ASSERT_EQ(1, spy.count());
+
+    setMix(1, QStringLiteral("play"), 1.0);
+    EXPECT_EQ(2, waitForUpdate(&spy));
+
+    // A fader move that keeps the live deck asks for nothing.
+    setMix(1, QStringLiteral("volume"), 0.8);
+    EXPECT_EQ(2, waitForUpdate(&spy));
+}
+
+TEST_F(RelatedDeckWatcherTest, aNewTempoOfADeckTrackAsksForARead) {
+    RelatedDeckWatcher watcher(nullptr, &storage(), kSettleDelayMillis);
+    watcher.setActive(true);
+    const TrackPointer pTrack = addTrack(QStringLiteral("-png.mp3"));
+    ASSERT_TRUE(pTrack);
+    loadDeck(1, pTrack);
+    QSignalSpy spy(&watcher, &RelatedDeckWatcher::updateNeeded);
+    ASSERT_TRUE(spy.isValid());
+    EXPECT_EQ(1, waitForUpdate(&spy));
+    EXPECT_FALSE(watcher.takeTrackValuesChanged());
+
+    // The analysis of a new track sets its tempo after the load.
+    pTrack->trySetBpm(128.0);
+    EXPECT_EQ(2, waitForUpdate(&spy));
+    EXPECT_TRUE(watcher.takeTrackValuesChanged());
+    EXPECT_FALSE(watcher.takeTrackValuesChanged());
 }
 
 } // namespace

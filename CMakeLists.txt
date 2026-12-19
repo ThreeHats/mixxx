@@ -1528,6 +1528,7 @@ add_library(
   src/muxic/relatedtracks/relatedtracksfeature.cpp
   src/muxic/relatedtracks/relatedtracksmenu.cpp
   src/muxic/relatedtracks/relatedtrackspanel.cpp
+  src/muxic/relatedtracks/relatedtrackssettings.cpp
   src/muxic/relatedtracks/relatedtrackstablemodel.cpp
   src/muxic/relatedtracks/relationratingdelegate.cpp
   src/muxic/relatedtracks/relationsuggester.cpp
@@ -1567,6 +1568,8 @@ add_library(
   src/preferences/dialog/dlgpreflibrarydlg.ui
   src/preferences/dialog/dlgprefmixer.cpp
   src/preferences/dialog/dlgprefmixerdlg.ui
+  src/preferences/dialog/dlgprefrelatedtracks.cpp
+  src/preferences/dialog/dlgprefrelatedtracksdlg.ui
   src/preferences/dialog/dlgprefrecord.cpp
   src/preferences/dialog/dlgprefrecorddlg.ui
   src/preferences/dialog/dlgprefreplaygain.cpp
@@ -3004,7 +3007,9 @@ if(BUILD_TESTING)
     src/test/rangelist_test.cpp
     src/test/readaheadmanager_test.cpp
     src/test/relateddeckwatcher_test.cpp
+    src/test/dlgprefrelatedtracks_test.cpp
     src/test/relatedtracksmodel_test.cpp
+    src/test/relatedtrackssettings_test.cpp
     src/test/relationsuggester_test.cpp
     src/test/replaygaintest.cpp
     src/test/rescalertest.cpp

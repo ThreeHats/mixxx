@@ -49,6 +49,7 @@
 #include "preferences/dialog/dlgprefmodplug.h"
 #endif // __MODPLUG__
 
+#include "preferences/dialog/dlgprefrelatedtracks.h"
 #ifdef __STEM__
 #include "preferences/dialog/dlgprefstems.h"
 #endif // __STEM__
@@ -266,6 +267,13 @@ DlgPreferences::DlgPreferences(
             tr("Stems"),
             "ic_preferences_stems.svg");
 #endif // __STEM__
+
+    // muxic: the related tracks have no icon of their own.
+    addPageWidget(PreferencesPage(
+                          new DlgPrefRelatedTracks(this, m_pConfig),
+                          new QTreeWidgetItem(contentsTreeWidget, QTreeWidgetItem::Type)),
+            tr("Related Tracks"),
+            "ic_preferences_library.svg");
 
 #ifdef __OSC__
     addPageWidget(PreferencesPage(

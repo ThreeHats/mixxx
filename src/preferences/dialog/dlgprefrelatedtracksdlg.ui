@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>DlgPrefRelatedTracksDlg</class>
+ <widget class="QWidget" name="DlgPrefRelatedTracksDlg">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>680</width>
+    <height>640</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Related Tracks Preferences</string>
+  </property>
+  <layout class="QVBoxLayout" name="relatedTracksLayout">
+   <item>
+    <widget class="QGroupBox" name="newRelationsGroup">
+     <property name="title">
+      <string>New Relations</string>
+     </property>
+     <layout class="QFormLayout" name="newRelationsFormLayout">
+      <item row="0" column="0">
+       <widget class="QLabel" name="menuDirectionLabel">
+        <property name="text">
+         <string>"Relate to Deck" in the track menu:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QComboBox" name="menuDirectionComboBox">
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="controlDirectionLabel">
+        <property name="text">
+         <string>The control relate_active_decks:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QComboBox" name="controlDirectionComboBox">
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="defaultTypeLabel">
+        <property name="text">
+         <string>Type of a new relation:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QComboBox" name="defaultTypeComboBox">
+        <property name="editable">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="defaultRatingLabel">
+        <property name="text">
+         <string>Rating of a new relation:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <widget class="QSpinBox" name="defaultRatingSpinBox">
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="panelGroup">
+     <property name="title">
+      <string>Panel</string>
+     </property>
+     <layout class="QFormLayout" name="panelFormLayout">
+      <item row="0" column="0">
+       <widget class="QLabel" name="startViewLabel">
+        <property name="text">
+         <string>View at the start of Mixxx:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QComboBox" name="startViewComboBox">
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="startDeckLabel">
+        <property name="text">
+         <string>Deck button at the start of Mixxx:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QComboBox" name="startDeckComboBox">
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="liveGainLabel">
+        <property name="text">
+         <string>A deck is live from this fader level:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QDoubleSpinBox" name="liveGainSpinBox">
+        <property name="decimals">
+         <number>0</number>
+        </property>
+        <property name="singleStep">
+         <double>1.0</double>
+        </property>
+        <property name="suffix">
+         <string> %</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="suggestionsGroup">
+     <property name="title">
+      <string>Suggestions</string>
+     </property>
+     <layout class="QFormLayout" name="suggestionsFormLayout">
+      <item row="0" column="0">
+       <widget class="QLabel" name="bpmRangeLabel">
+        <property name="text">
+         <string>Tempo range:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QDoubleSpinBox" name="bpmRangeSpinBox">
+        <property name="decimals">
+         <number>0</number>
+        </property>
+        <property name="singleStep">
+         <double>1.0</double>
+        </property>
+        <property name="suffix">
+         <string> BPM</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0" colspan="2">
+       <widget class="QCheckBox" name="halfDoubleTempoCheckBox">
+        <property name="text">
+         <string>Match the half tempo and the double tempo</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="keyFilterLabel">
+        <property name="text">
+         <string>Key:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QComboBox" name="keyFilterComboBox">
+       </widget>
+      </item>
+      <item row="3" column="0" colspan="2">
+       <widget class="QCheckBox" name="hidePlayedCheckBox">
+        <property name="text">
+         <string>Hide the tracks that played in this session</string>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="0" colspan="2">
+       <widget class="QCheckBox" name="relationsFirstCheckBox">
+        <property name="text">
+         <string>Show the saved relations before the suggestions</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="scoreGroup">
+     <property name="title">
+      <string>Suggestion Score</string>
+     </property>
+     <layout class="QFormLayout" name="scoreFormLayout">
+      <item row="0" column="0">
+       <widget class="QLabel" name="ratingWeightLabel">
+        <property name="text">
+         <string>A track with a rating gets:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QDoubleSpinBox" name="ratingWeightSpinBox">
+        <property name="decimals">
+         <number>1</number>
+        </property>
+        <property name="singleStep">
+         <double>0.5</double>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="cueWeightLabel">
+        <property name="text">
+         <string>A track with a hot cue or a saved loop gets:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QDoubleSpinBox" name="cueWeightSpinBox">
+        <property name="decimals">
+         <number>1</number>
+        </property>
+        <property name="singleStep">
+         <double>0.5</double>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="energyWeightLabel">
+        <property name="text">
+         <string>Each step of energy away from the deck track costs:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QDoubleSpinBox" name="energyWeightSpinBox">
+        <property name="decimals">
+         <number>1</number>
+        </property>
+        <property name="singleStep">
+         <double>0.5</double>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="danceabilityWeightLabel">
+        <property name="text">
+         <string>The full range of danceability costs:</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <widget class="QDoubleSpinBox" name="danceabilityWeightSpinBox">
+        <property name="decimals">
+         <number>1</number>
+        </property>
+        <property name="singleStep">
+         <double>0.5</double>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="1">
+       <widget class="QLabel" name="weightsHelpLabel">
+        <property name="text">
+         <string>The values are points. Each BPM away from the deck track costs one point.</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="1">
+       <widget class="QPushButton" name="resetWeightsButton">
+        <property name="text">
+         <string>Reset the Score</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <spacer name="verticalSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+     <property name="sizeHint" stdset="0">
+      <size>
+       <width>20</width>
+       <height>40</height>
+      </size>
+     </property>
+    </spacer>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

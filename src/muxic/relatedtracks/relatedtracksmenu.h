@@ -3,6 +3,7 @@
 #include <QMenu>
 #include <QModelIndexList>
 
+#include "preferences/usersettings.h"
 #include "track/trackid.h"
 #include "util/parented_ptr.h"
 
@@ -18,7 +19,9 @@ class RelatedTracksMenu : public QMenu {
     Q_OBJECT
 
   public:
-    RelatedTracksMenu(QWidget* pParent, Library* pLibrary);
+    RelatedTracksMenu(QWidget* pParent,
+            Library* pLibrary,
+            UserSettingsPointer pConfig);
     ~RelatedTracksMenu() override = default;
 
     /// Reads the selection before the menu opens.
@@ -32,11 +35,12 @@ class RelatedTracksMenu : public QMenu {
     void slotShowRelatedTracks();
 
   private:
-    void relateSelectionToTrack(TrackId targetTrackId);
+    void relateSelectionToTrack(TrackId deckTrackId, bool bidirectional);
     void setRelationsBidirectional(bool bidirectional);
     RelatedTracksTableModel* relatedTracksModel() const;
 
     Library* const m_pLibrary;
+    const UserSettingsPointer m_pConfig;
     TrackModel* m_pTrackModel;
     QModelIndexList m_trackIndices;
     TrackIdList m_trackIds;

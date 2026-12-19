@@ -5,6 +5,7 @@
 
 #include "library/trackset/tracksettablemodel.h"
 #include "muxic/relatedtracks/decktrack.h"
+#include "muxic/relatedtracks/relatedtrackssettings.h"
 #include "muxic/relatedtracks/trackrelation.h"
 #include "track/trackid.h"
 
@@ -48,9 +49,24 @@ class RelatedTracksTableModel final : public TrackSetTableModel {
     /// Shows the tracks that go with the track of each deck. A track that
     /// goes with two decks has one row per deck.
     void selectRelatedToDecks(const DeckTrackList& deckTracks);
-    /// Shows the tracks that fit the tempo and the key of the track of each
-    /// deck, one row per deck.
+    /// Shows the tracks that go after the track of each deck, one row per
+    /// deck: first the tracks that a relation leads to, then the tracks
+    /// that fit the tempo and the key. A track of the current history
+    /// playlist, which holds the tracks of this session, stays out. The
+    /// settings can change each of these rules.
     void selectSuggestedForDecks(const DeckTrackList& deckTracks);
+    /// Limits a deck mode to the rows of one deck. Zero shows each deck.
+    /// The next select of a deck mode reads the value.
+    void setShownDeck(int deckNumber) {
+        m_shownDeck = deckNumber;
+    }
+    int shownDeck() const {
+        return m_shownDeck;
+    }
+    /// The settings of the suggestions. The next select reads them.
+    void setSettings(const RelatedTracksSettings& settings) {
+        m_settings = settings;
+    }
     /// Reads the table again with the mode and the reference track of the
     /// last select.
     void refresh();
@@ -115,17 +131,25 @@ class RelatedTracksTableModel final : public TrackSetTableModel {
     bool writeRelationColumn(const QModelIndex& index, const QVariant& value);
     /// The WHERE of the tracks that fit the tempo and the key of the track.
     QString formatSuggestionConditions(TrackId trackId) const;
-    /// The WHERE that leaves out each track that a deck holds.
-    QString formatDeckTrackExclusion() const;
     /// The SELECT of one deck of a view that shows the relations.
     QString formatRelatedToDeckBranch(const DeckTrack& deckTrack) const;
     /// The SELECT of one deck of a view that shows the suggestions.
     QString formatSuggestedForDeckBranch(const DeckTrack& deckTrack) const;
+    /// The SELECT of the relations of one deck, for the top of the view
+    /// that shows the suggestions.
+    QString formatRelatedForSuggestionsBranch(const DeckTrack& deckTrack) const;
+    /// The SQL of the score of a library row as a suggestion for the deck.
+    QString formatSuggestionScore(const DeckTrack& deckTrack) const;
+    /// The decks of the last select that the view shows.
+    DeckTrackList shownDeckTracks() const;
 
     Mode m_mode = Mode::AllRelated;
     TrackId m_referenceTrackId;
     /// The decks of the last select in a deck mode.
     DeckTrackList m_deckTracks;
+    /// The one deck that a deck mode shows, or zero for each deck.
+    int m_shownDeck = 0;
+    RelatedTracksSettings m_settings;
     /// The view that holds the order of a deck mode.
     QString m_sortedTableName;
     /// The text of the last CREATE VIEW of each view name. A view only has
