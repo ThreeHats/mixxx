@@ -682,7 +682,8 @@ void WTrackTableView::onSearch(const QString& text) {
     saveCurrentViewState();
     bool queryIsLessSpecific = SearchQueryParser::queryIsLessSpecific(
             pTrackModel->currentSearch(), text);
-    QList<TrackId> selectedTracks = getSelectedTrackIds();
+    // muxic: by position in a playlist, see saveSelection().
+    const SavedSelection selectedTracks = saveSelection();
     TrackId prevTrack = getCurrentTrackId();
     saveCurrentIndex();
     pTrackModel->search(text);
@@ -690,7 +691,7 @@ void WTrackTableView::onSearch(const QString& text) {
         // If the user removed query terms, we try to select the same
         // tracks as before
         setCurrentTrackId(prevTrack, m_prevColumn);
-        setSelectedTracks(selectedTracks);
+        restoreSelection(selectedTracks);
     } else {
         // The user created a more specific search query, try to restore a
         // previous state
@@ -702,7 +703,7 @@ void WTrackTableView::onSearch(const QString& text) {
                 // respective index and scroll there
                 restoreCurrentIndex();
             }
-            setSelectedTracks(selectedTracks);
+            restoreSelection(selectedTracks);
         }
     }
 }
@@ -1605,6 +1606,52 @@ bool WTrackTableView::isTrackInCurrentView(const TrackId& trackId) {
     return !trackRows.empty();
 }
 
+WTrackTableView::SavedSelection WTrackTableView::saveSelection() const {
+    SavedSelection selection;
+    TrackModel* pTrackModel = getTrackModel();
+    if (!pTrackModel || !selectionModel()) {
+        return selection;
+    }
+    selection.positions = pTrackModel->getSelectedPositions(
+            selectionModel()->selectedRows());
+    if (selection.positions.isEmpty()) {
+        selection.trackIds = getSelectedTrackIds();
+    }
+    return selection;
+}
+
+void WTrackTableView::restoreSelection(const SavedSelection& selection) {
+    if (selection.positions.isEmpty()) {
+        setSelectedTracks(selection.trackIds);
+        return;
+    }
+    TrackModel* pTrackModel = getTrackModel();
+    QItemSelectionModel* pSelectionModel = selectionModel();
+    if (!pTrackModel || !pSelectionModel) {
+        return;
+    }
+    QModelIndexList indices;
+    for (const int position : selection.positions) {
+        const QModelIndex index = model()->index(
+                pTrackModel->getTrackRowByPosition(position), 0);
+        // The model gives row 0 for a position that it does not show.
+        if (index.isValid() &&
+                pTrackModel->getSelectedPositions({index}) == QList<int>{position}) {
+            indices.append(index);
+        }
+    }
+    if (indices.isEmpty()) {
+        return;
+    }
+    // A caller can select the current track before this call. That is
+    // the first row of the track, and not always a row of the selection.
+    pSelectionModel->clearSelection();
+    for (const QModelIndex& index : std::as_const(indices)) {
+        pSelectionModel->select(index,
+                QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    }
+}
+
 void WTrackTableView::setSelectedTracks(const QList<TrackId>& trackIds) {
     TrackModel* pTrackModel = getTrackModel();
     VERIFY_OR_DEBUG_ASSERT(pTrackModel != nullptr) {
@@ -1766,11 +1813,11 @@ void WTrackTableView::doSortByColumn(int headerSection, Qt::SortOrder sortOrder)
     // not all occurrences of selected tracks.
     QList<TrackId> selectedTrackIds;
     QList<int> selectedTrackPositions;
-    bool usePositions = pTrackModel->hasCapabilities(TrackModel::Capability::Reorder);
-    if (usePositions) {
-        const QModelIndexList indices = selectionModel()->selectedRows();
-        selectedTrackPositions = pTrackModel->getSelectedPositions(indices);
-    } else {
+    // muxic: a history playlist has positions and no Reorder capability.
+    selectedTrackPositions = pTrackModel->getSelectedPositions(
+            selectionModel()->selectedRows());
+    const bool usePositions = !selectedTrackPositions.isEmpty();
+    if (!usePositions) {
         selectedTrackIds = getSelectedTrackIds();
     }
 

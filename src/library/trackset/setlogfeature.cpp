@@ -647,9 +647,11 @@ void SetlogFeature::slotPlayingTrackChanged(TrackPointer currentPlayingTrack) {
                 // while the song changes through autodj. The selection is then lost
                 // and dataloss occurs
                 hasActiveView = true;
-                const QList<TrackId> trackIds = view->getSelectedTrackIds();
+                // muxic: by position. By track, each row of a track
+                // that played two times got the selection.
+                const auto selection = view->saveSelection();
                 m_pPlaylistTableModel->appendTrack(currentPlayingTrackId);
-                view->setSelectedTracks(trackIds);
+                view->restoreSelection(selection);
             }
         }
 

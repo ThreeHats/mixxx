@@ -61,6 +61,15 @@ class WTrackTableView : public WLibraryTableView {
     QList<TrackId> getSelectedTrackIds() const;
     bool isTrackInCurrentView(const TrackId& trackId);
     void setSelectedTracks(const QList<TrackId>& tracks);
+    /// muxic: the selected rows, for restoreSelection() after the model
+    /// read its rows again. A playlist can hold a track two times, thus
+    /// its rows go by their position and not by the track.
+    struct SavedSelection {
+        QList<int> positions;
+        QList<TrackId> trackIds;
+    };
+    SavedSelection saveSelection() const;
+    void restoreSelection(const SavedSelection& selection);
     TrackId getCurrentTrackId() const;
     bool setCurrentTrackId(const TrackId& trackId, int column = 0, bool scrollToTrack = false);
 
